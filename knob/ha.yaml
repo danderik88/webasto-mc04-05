@@ -1,0 +1,233 @@
+# Home Assistant side of the knob (device only; the simulator has no API).
+# Every entity reads and writes the same globals as the screen, so HA and the knob stay in sync.
+# The heater is still simulated here: these entities drive the demo states.
+
+api:
+  max_connections: 8        # default 5: leftover log readers filled them and locked HA out
+  encryption:
+    key: !secret api_key
+
+switch:
+  - platform: template
+    name: "Stufa"
+    icon: mdi:radiator
+    lambda: return id(state) == 1 || id(state) == 2;
+    turn_on_action:
+      - lambda: if (id(state) == 0) { id(state) = 1; id(start_left) = 5; }
+      - script.execute: refresh
+    turn_off_action:
+      - lambda: if (id(state) == 1 || id(state) == 2) { id(state) = 3; id(cool_left) = 20; id(timer_left) = 0; }
+      - script.execute: refresh
+  - platform: template
+    name: "Programma giornaliero"
+    icon: mdi:calendar-clock
+    lambda: return id(sched_on);
+    turn_on_action:
+      - lambda: id(sched_on) = true;
+      - script.execute: refresh
+    turn_off_action:
+      - lambda: id(sched_on) = false;
+      - script.execute: refresh
+
+number:
+  - platform: template
+    name: "Temperatura impostata"
+    icon: mdi:thermometer
+    unit_of_measurement: "°C"
+    min_value: 5
+    max_value: 35
+    step: 1
+    update_interval: 1s
+    lambda: return id(setpoint);
+    set_action:
+      - lambda: id(setpoint) = (int) x;
+      - script.execute: refresh
+  - platform: template
+    name: "Luminosità LED"
+    icon: mdi:led-on
+    entity_category: config
+    unit_of_measurement: "%"
+    min_value: 0
+    max_value: 100
+    step: 5
+    update_interval: 5s
+    lambda: return id(led_level);
+    set_action:
+      - lambda: id(led_level) = (int) x;
+      - script.execute: refresh
+  - platform: template
+    name: "Schermo attenuato dopo"
+    icon: mdi:brightness-6
+    entity_category: config
+    unit_of_measurement: "s"
+    min_value: 10
+    max_value: 600
+    step: 5
+    update_interval: 5s
+    lambda: return id(dim_s);
+    set_action:
+      - lambda: id(dim_s) = (int) x;
+  - platform: template
+    name: "Standby dopo"
+    icon: mdi:monitor-off
+    entity_category: config
+    unit_of_measurement: "s"
+    min_value: 30
+    max_value: 3600
+    step: 30
+    update_interval: 5s
+    lambda: return id(standby_s);
+    set_action:
+      - lambda: id(standby_s) = (int) x;
+
+select:
+  - platform: template
+    name: "Modalità"
+    icon: mdi:tune
+    options: ["Eco", "Normale", "Plus", "Ventilazione", "Montagna"]
+    update_interval: 1s
+    lambda: |-
+      static const char *m[] = {"Eco", "Normale", "Plus", "Ventilazione", "Montagna"};
+      return std::string(m[id(mode)]);
+    set_action:
+      - lambda: |-
+          static const char *m[] = {"Eco", "Normale", "Plus", "Ventilazione", "Montagna"};
+          for (int i = 0; i < 5; i++) if (x == m[i]) { id(mode) = i; id(pend) = i; }
+      - script.execute: refresh
+  - platform: template
+    name: "Timer"
+    icon: mdi:timer-outline
+    options: ["Nessuno", "30 min", "1 h", "1 h 30", "2 h", "3 h", "4 h", "6 h", "8 h"]
+    update_interval: 5s
+    lambda: |-
+      static const char *o[] = {"Nessuno", "30 min", "1 h", "1 h 30", "2 h", "3 h", "4 h", "6 h", "8 h"};
+      return std::string(id(timer_left) > 0 ? o[id(timer_pick)] : o[0]);
+    set_action:
+      - lambda: |-
+          static const char *o[] = {"Nessuno", "30 min", "1 h", "1 h 30", "2 h", "3 h", "4 h", "6 h", "8 h"};
+          static const int mins[] = {0, 30, 60, 90, 120, 180, 240, 360, 480};
+          for (int i = 0; i < 9; i++) if (x == o[i]) {
+            id(timer_pick) = i;
+            if (mins[i] == 0) id(timer_left) = 0;
+            else if (id(state) != 3) {
+              id(timer_left) = mins[i] * 60;
+              if (id(state) == 0) { id(state) = 1; id(start_left) = 5; }   // like the knob: "Accendi per"
+            }
+          }
+      - script.execute: refresh
+
+datetime:
+  - platform: template
+    name: "Programma accensione"
+    type: time
+    update_interval: 5s
+    lambda: |-
+      ESPTime t{};
+      t.hour = id(on_min) / 60; t.minute = id(on_min) % 60; t.second = 0;
+      return t;
+    set_action:
+      - lambda: id(on_min) = x.hour * 60 + x.minute;
+      - script.execute: refresh
+  - platform: template
+    name: "Programma spegnimento"
+    type: time
+    update_interval: 5s
+    lambda: |-
+      ESPTime t{};
+      t.hour = id(off_min) / 60; t.minute = id(off_min) % 60; t.second = 0;
+      return t;
+    set_action:
+      - lambda: id(off_min) = x.hour * 60 + x.minute;
+      - script.execute: refresh
+
+text_sensor:
+  - platform: template
+    name: "Stato"
+    icon: mdi:radiator
+    update_interval: 1s
+    lambda: |-
+      const int st = id(state);
+      if (st == 0) return {"Spenta"};
+      if (st == 1) return {"Avvio"};
+      if (st == 3) return {"Raffreddamento"};
+      if (st == 4) return {"Guasto"};
+      return {id(mode) == 3 ? "Ventilazione" : "Riscalda"};
+  - platform: template
+    name: "Codice guasto"
+    icon: mdi:alert-circle-outline
+    update_interval: 1s
+    lambda: |-
+      if (id(state) != 4) return {"Nessuno"};
+      if (id(fault) < 0) return {"Non letto"};
+      char b[8]; snprintf(b, sizeof b, "F%02d", id(fault));
+      return {b};
+
+binary_sensor:
+  # Night mode of the camper panels (HA turns it on in the dark): dims the LED ring.
+  - platform: homeassistant
+    id: night_mode
+    entity_id: switch.night_mode
+    internal: true
+    on_state:
+      - logger.log:
+          format: "night_mode from HA: %s"
+          args: ['x ? "ON" : "off"']
+          level: INFO
+      - script.execute: refresh
+  - platform: template
+    name: "Guasto"
+    device_class: problem
+    lambda: return id(state) == 4;
+
+sensor:
+  # Camper interior temperature, shown under the state on the screensaver. Change entity_id to point it elsewhere.
+  - platform: homeassistant
+    id: room_temp
+    entity_id: sensor.indoor_temperature
+    internal: true
+    on_value:
+      - script.execute: refresh
+  - platform: template
+    name: "Timer rimanente"
+    icon: mdi:timer-sand
+    unit_of_measurement: "min"
+    accuracy_decimals: 0
+    update_interval: 10s
+    lambda: return (id(timer_left) + 59) / 60;
+  - platform: wifi_signal
+    name: "Segnale WiFi"
+    entity_category: diagnostic
+    update_interval: 60s
+
+button:
+  - platform: restart
+    name: "Riavvia"
+    entity_category: diagnostic
+
+# Self-heal: reboot after 10 min without Home Assistant while the API looks stuck
+# (HA was here before, or other clients hold connections). Never without HA at all,
+# never while the heater is on.
+globals:
+  - id: ha_seen
+    type: bool
+    initial_value: "false"
+  - id: ha_lost_min
+    type: int
+    initial_value: "0"
+
+interval:
+  - interval: 60s
+    then:
+      - lambda: |-
+          if (api::global_api_server->is_connected_with_state_subscription()) {
+            id(ha_seen) = true;
+            id(ha_lost_min) = 0;
+            return;
+          }
+          bool heating = id(state) == 1 || id(state) == 2;
+          if (heating || !(id(ha_seen) || api::global_api_server->is_connected())) {
+            id(ha_lost_min) = 0;
+          } else if (++id(ha_lost_min) >= 10) {
+            ESP_LOGW("watchdog", "Home Assistant assente da 10 min: riavvio");
+            App.safe_reboot();
+          }

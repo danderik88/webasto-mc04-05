@@ -1,0 +1,123 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sniffer breadboard Webasto</title>
+<style>
+:root {
+  --bg: #f3f4f1; --fg: #1d2421; --muted: #5c6661; --rule: #d3d8d3; --panel: #fff;
+  --board: #f7f7f4; --board-edge: #c9ccc6; --hole: #6f7470;
+  --hot: #fde3cf; --cold: #d6efdc; --accent: #d9661c;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #151a18; --fg: #e3e8e4; --muted: #9aa49f; --rule: #2d3531; --panel: #1c2220;
+  --board: #e9eae5; --board-edge: #9a9d97; --hole: #555a56; --hot: #f7cfae; --cold: #bfe3c8; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #151a18; --fg: #e3e8e4; --muted: #9aa49f; --rule: #2d3531; --panel: #1c2220;
+  --board: #e9eae5; --board-edge: #9a9d97; --hole: #555a56; --hot: #f7cfae; --cold: #bfe3c8; color-scheme: dark }
+body { background: var(--bg); color: var(--fg); font: 15px/1.55 system-ui, sans-serif; margin: 0; }
+main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 48px; display: grid; gap: 24px; }
+h1, h2 { margin: 0; }
+p { margin: 0; max-width: 70ch; }
+.lede { color: var(--muted); }
+.scroll { overflow-x: auto; border: 1px solid var(--rule); border-radius: 6px; background: var(--panel); }
+svg { display: block; min-width: 900px; width: 100%; height: auto; }
+svg text { font-family: ui-monospace, monospace; fill: var(--fg); }
+svg .on-board { fill: #1d2421; }
+.warn { border-left: 3px solid var(--accent); padding: 10px 14px; background: var(--panel); border-radius: 0 6px 6px 0; }
+ol { margin: 0; padding-left: 1.3em; display: grid; gap: 6px; }
+</style>
+
+<main>
+  <header style="display:grid;gap:8px">
+    <h1>Sniffer Webasto su breadboard</h1>
+    <p class="lede">Niente saldature: resistenze nella breadboard e cavetti Dupont. Righe numerate come sulla breadboard, colonne a–j. Arancione = lato 12 V (a–e), verde = lato sotto 3 V (f–j).</p>
+  </header>
+
+  <div class="warn"><b>Regola unica:</b> i cavetti verso l'ESP32 vanno solo nei fori <b>h</b> (lato verde). Solo le 220k attraversano la fessura centrale.</div>
+
+  <div class="scroll"><svg id="bb" role="img" aria-label="Disposizione della breadboard"></svg></div>
+
+  <section style="display:grid;gap:10px">
+    <h2>Collaudo, prima di collegare l'ESP32</h2>
+    <ol>
+      <li>Multimetro su Ω: foro a↔h ≈ 220 kΩ, foro h↔barra GND ≈ 47 kΩ, su ognuna delle 6 righe.</li>
+      <li>Collega cablaggio e MC04, accendi la stufa dall'MC04: deve funzionare come prima.</li>
+      <li>Voltmetro, puntale nero sulla barra GND: foro h ≈ foro a ÷ 5,7 (12 V → circa 2,1 V). Nessun foro h sopra 3 V.</li>
+      <li>Solo ora: 7 cavetti dall'ESP32 (6 GPIO + GND), USB al powerbank, <code>esphome run sniffer.yaml</code>.</li>
+    </ol>
+  </section>
+</main>
+
+<script>
+const P = 30, ML = 300, MT = 40, NROWS = 24;
+// Columns: a–e, gap, f–j, GND rail (−), + rail (unused).
+const COL = { a: 0, b: 1, c: 2, d: 3, e: 4, f: 6, g: 7, h: 8, i: 9, j: 10, gnd: 12, plus: 13 };
+const X = c => ML + COL[c] * P, Y = r => MT + (r - 1) * P;
+const LINES = [
+  { r: 5, line: "X7.2", con: "X9(a).3", wire: "rosso", c: ["#d32f2f"], gpio: "GPIO36 (VP)" },
+  { r: 8, line: "X7.6 ON", con: "X9(a).4", wire: "nero", c: ["#222"], gpio: "GPIO39 (VN)" },
+  { r: 11, line: "X7.11 setp+", con: "X9(a).1", wire: "blu", c: ["#2563eb"], gpio: "GPIO34" },
+  { r: 14, line: "X7.8 setp−", con: "X9(a).2", wire: "bianco", c: ["#ddd"], gpio: "GPIO35" },
+  { r: 17, line: "X7.7 multif.", con: "X9(b).4", wire: "bianco/rosso", c: ["#ddd", "#d32f2f"], gpio: "GPIO32" },
+  { r: 20, line: "X7.1 spia", con: "X9(b).3", wire: "giallo/rosso", c: ["#f2cf1d", "#d32f2f"], gpio: "GPIO33" },
+];
+let s = "";
+const add = t => (s += t);
+const text = (x, y, t, o = "") => add(`<text x="${x}" y="${y}" font-size="12" ${o}>${t}</text>`);
+const wire = (d, c) => {
+  add(`<path d="${d}" fill="none" stroke="#444" stroke-width="6" stroke-linecap="round"/>`);
+  add(`<path d="${d}" fill="none" stroke="${c[0]}" stroke-width="4.5" stroke-linecap="round"/>`);
+  if (c[1]) add(`<path d="${d}" fill="none" stroke="${c[1]}" stroke-width="4.5" stroke-dasharray="6 6"/>`);
+};
+const BAND = { red: "#c62828", black: "#111", orange: "#ef6c00", brown: "#6d3b1f", yellow: "#f2cf1d", violet: "#7b3fa0" };
+function resistor(x1, y1, x2, y2, bands, ref) {
+  const mx = (x1 + x2) / 2, my = (y1 + y2) / 2, w = 40, h = 13;
+  add(`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#8a9096" stroke-width="2"/>`);
+  add(`<rect x="${mx - w / 2}" y="${my - h / 2}" width="${w}" height="${h}" rx="6" fill="#2b5fa8" stroke="#1b3e70"/>`);
+  bands.forEach((c, i) => add(`<rect x="${mx - 14 + i * 6 + (i === 4 ? 4 : 0)}" y="${my - h / 2}" width="3.2" height="${h}" fill="${BAND[c]}"/>`));
+  text(mx, my - 10, ref, 'text-anchor="middle" font-size="10" class="on-board"');
+}
+const R220 = ["red", "red", "black", "orange", "brown"], R47 = ["yellow", "violet", "black", "red", "brown"];
+
+// Board, connected half-rows, rails.
+add(`<rect x="${X("a") - 22}" y="${Y(1) - 22}" width="${(COL.plus + 1.5) * P}" height="${(NROWS - 1) * P + 44}" rx="8" fill="var(--board)" stroke="var(--board-edge)" stroke-width="2"/>`);
+LINES.concat([{ r: 2 }]).forEach(l => {
+  add(`<rect x="${X("a") - 11}" y="${Y(l.r) - 11}" width="${4 * P + 22}" height="22" rx="5" fill="var(--hot)"/>`);
+  if (l.gpio) add(`<rect x="${X("f") - 11}" y="${Y(l.r) - 11}" width="${4 * P + 22}" height="22" rx="5" fill="var(--cold)"/>`);
+});
+add(`<line x1="${X("gnd") + 14}" y1="${Y(1)}" x2="${X("gnd") + 14}" y2="${Y(NROWS)}" stroke="#2563eb" stroke-width="2"/>`);
+add(`<line x1="${X("plus") + 14}" y1="${Y(1)}" x2="${X("plus") + 14}" y2="${Y(NROWS)}" stroke="#d32f2f" stroke-width="2"/>`);
+for (let r = 1; r <= NROWS; r++) {
+  Object.keys(COL).forEach(c => add(`<rect x="${X(c) - 4}" y="${Y(r) - 4}" width="8" height="8" rx="1.5" fill="var(--hole)"/>`));
+  if (r % 3 === 2 || r === 1) text(X("a") - 16, Y(r) + 4, r, 'text-anchor="end" font-size="10" class="on-board"');
+}
+Object.keys(COL).forEach(c => text(X(c), Y(1) - 12, c === "gnd" ? "−" : c === "plus" ? "+" : c, 'text-anchor="middle" font-size="11" class="on-board"'));
+text(X("gnd") + 2, Y(NROWS) + 36, "barra GND (−)", 'text-anchor="middle" font-size="11"');
+text(X("plus") + 14, Y(NROWS) + 36, "non usata", 'text-anchor="middle" font-size="11" opacity=".6"');
+
+// Harness (a) and MC04 (b) jumpers come in from the left.
+const feed = (r, c, con, line) => {
+  wire(`M${X("a") - 150},${Y(r) - 6} C${X("a") - 80},${Y(r) - 6} ${X("a") - 40},${Y(r)} ${X("a")},${Y(r)}`, c);
+  wire(`M${X("a") - 150},${Y(r) + 8} C${X("a") - 60},${Y(r) + 8} ${X("b") - 30},${Y(r) + 16} ${X("b")},${Y(r)}`, c);
+  text(X("a") - 158, Y(r) - 2, `${con} ${line}`, 'text-anchor="end" font-weight="600"');
+  text(X("a") - 158, Y(r) + 13, "a ← cablaggio · b ← MC04", 'text-anchor="end" font-size="10" opacity=".75"');
+};
+feed(2, ["#d32f2f"], "X9(b).1", "+12 V (solo passante)");
+LINES.forEach((l, i) => {
+  feed(l.r, l.c, l.con, l.line);
+  resistor(X("d"), Y(l.r), X("g"), Y(l.r), R220, `R${i + 1} 220k  d${l.r}–g${l.r}`);
+  resistor(X("j"), Y(l.r), X("gnd"), Y(l.r), R47, `47k`);
+  wire(`M${X("h")},${Y(l.r)} C${X("h") + 20},${Y(l.r) + 26} ${X("plus") + 40},${Y(l.r) + 20} ${X("plus") + 90},${Y(l.r) + 20}`, ["var(--accent)"]);
+  text(X("plus") + 98, Y(l.r) + 24, `h${l.r} → ESP32 ${l.gpio}`, 'font-weight="600"');
+});
+
+// GND jumpers into the rail.
+[[22, "← X9(b).2 marrone (cablaggio)"], [23, "← X9(b).2 (MC04)"], [24, "→ GND dell'ESP32"]].forEach(([r, t]) => {
+  wire(`M${X("gnd")},${Y(r)} C${X("gnd") + 30},${Y(r)} ${X("plus") + 40},${Y(r)} ${X("plus") + 90},${Y(r)}`, ["#7a4a24"]);
+  text(X("plus") + 98, Y(r) + 4, t, 'font-weight="600"');
+});
+
+const svg = document.getElementById("bb");
+svg.setAttribute("viewBox", `0 0 ${X("plus") + 330} ${Y(NROWS) + 56}`);
+svg.innerHTML = s;
+</script>

@@ -1,0 +1,227 @@
+# Elecrow CrowPanel 1.28" rotary: hardware for the knob UI demo (ui.yaml).
+# No heater, no Home Assistant: states are simulated. WiFi only for the clock.
+# Demo fault: hold the knob 3 s.
+# Flash: esphome run device.yaml (OTA over WiFi; first time --device /dev/cu.usbmodem*)
+
+substitutions:
+  heater_real: "true"
+  ap_pw: !secret ap_password   # setup hotspot password, shown as a QR on the WiFi page
+
+packages:
+  ui: !include ui.yaml
+  ha: !include ha.yaml
+
+esphome:
+  includes: [fault.h]
+  name: webasto-heater
+  friendly_name: Webasto Heater   # not "Webasto": that device owns binary_sensor.webasto_in_funzione
+  platformio_options:
+    build_flags: [-DLV_USE_COLOR_FILTER=1]   # night screen: LVGL ignores Kconfig here, without it the filter is a silent no-op
+  on_boot:
+    - priority: 1000     # GPIO1 + GPIO2 = LCD rails (Elecrow example): on before the display init.
+      then:              # Raw IDF calls: an ESPHome output would drive them low again in its setup.
+        - lambda: |-
+            for (gpio_num_t p : {GPIO_NUM_1, GPIO_NUM_2}) {
+              gpio_reset_pin(p);
+              gpio_set_direction(p, GPIO_MODE_OUTPUT);
+              gpio_set_level(p, 1);
+            }
+            delay(50);
+    - priority: -100
+      then:
+        - script.execute: refresh
+
+esp32:
+  board: esp32-s3-devkitc-1
+  variant: esp32s3
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+
+psram:
+  mode: octal
+  speed: 80MHz
+
+logger:
+  hardware_uart: USB_SERIAL_JTAG   # UART0 pins 43/44 are the heater ON/status lines
+
+# No network compiled in: it is set from the phone (QR -> captive portal) and kept across updates.
+# (With a compiled-in network ESPHome keys the saved one to the config hash: every update forgot it.)
+wifi:
+  ap:                          # no network for 1 min -> hotspot + captive portal to pick one
+    ssid: "Webasto-Setup"
+    password: !secret ap_password
+
+captive_portal:
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+time:
+  - platform: sntp
+    id: clk
+    timezone: Europe/Rome
+
+spi:
+  clk_pin: 10
+  mosi_pin: 11
+
+i2c:
+  sda: 6
+  scl: 7
+
+output:
+  - platform: ledc            # setpoint 0-10 V module A -> X9(a).1 (GPIO38)
+    id: pwm_setpoint
+    pin: 38
+    frequency: 1000Hz
+  - platform: ledc            # mode 0-10 V module B -> X9(b).4 / X7.7 (GPIO39)
+    id: pwm_mode
+    pin: 39
+    frequency: 1000Hz
+  - platform: gpio            # 12 V relay module (high-level trigger) closing X9(a).3 - X9(a).4: GPIO44 high = heater on
+    id: heater_on_line        # 4.7k pull-down outside keeps it off while the chip boots (the pin has a boot pull-up)
+    pin: 44
+  - platform: ledc
+    id: backlight_pwm
+    pin: 46
+
+light:
+  - platform: monochromatic
+    id: backlight
+    output: backlight_pwm
+    restore_mode: ALWAYS_ON
+    default_transition_length: 400ms
+  - platform: esp32_rmt_led_strip
+    id: ring
+    pin: 48
+    num_leds: 5
+    rgb_order: GRB
+    chipset: WS2812
+    default_transition_length: 300ms
+
+display:
+  - platform: mipi_spi
+    id: lcd
+    model: GC9A01A
+    cs_pin: 9
+    dc_pin: 3
+    reset_pin: 14
+    data_rate: 80MHz
+    invert_colors: true
+    auto_clear_enabled: false
+    update_interval: never
+
+touchscreen:
+  - platform: cst816
+    id: touch
+    interrupt_pin: 5
+    reset_pin: 13
+    skip_probe: true
+    on_touch:
+      - lambda: id(touch_down).execute(touch.x, touch.y);
+    on_update:
+      - lambda: "for (auto &t : touches) id(touch_move).execute(t.x, t.y);"
+    on_release:
+      - script.execute: touch_up
+
+sensor:
+  - platform: rotary_encoder
+    id: knob
+    pin_a: {number: 45, mode: INPUT_PULLUP}
+    pin_b: {number: 42, mode: INPUT_PULLUP}
+    on_clockwise:
+      - script.execute: {id: input, ev: 1}
+    on_anticlockwise:
+      - script.execute: {id: input, ev: -1}
+
+binary_sensor:
+  - platform: gpio            # X7.1 via opto ch2: pin low = X7.1 high = heater running or cooling down
+    id: heater_active
+    pin: {number: 43, mode: INPUT_PULLUP, inverted: true}
+    filters:
+      - delayed_on_off: 50ms  # drops the start-up glitches (8-12 us), keeps the fault blink
+    on_state:
+      - lambda: |-
+          static FaultDecoder dec;
+          if (millis() < 8000) return;
+          const int r = dec.edge(x, millis());
+          if (r == 0 || (r < 0 && id(state) == 4)) return;
+          if (id(state) != 4 || id(fault) != r) ESP_LOGW("heater", "guasto dalla linea di stato: %d", r);
+          id(fault) = r;
+          id(state) = 4;
+  - platform: gpio
+    id: push
+    pin: {number: 41, mode: INPUT_PULLUP, inverted: true}
+    filters:
+      - delayed_on: 20ms
+      - delayed_off: 20ms
+    on_press:
+      - script.execute: knob_press
+    on_click:
+      - min_length: 3s
+        max_length: 10s
+        then:
+          - script.execute: {id: input, ev: 50}
+
+interval:
+  - interval: 500ms           # real heater: UI state -> ON line, status line -> UI state, setpoint/mode -> PWM
+    then:
+      - lambda: |-
+          // Level maps measured on the MC04 (docs/reverse-engineering.md); VMAX = effective module gain as set by its trimmer.
+          const float VMAX = 15.6f;           // measured 2026-12-17: 1.5 V wanted -> 2.47 V out, 1.16 V -> 1.9 V (same x1.64 on both modules)
+          if (millis() < 8000) return;         // GPIO43 still carries the boot ROM log: read the status line only after it
+          static bool act = id(heater_active).state, last = act;   // two equal samples in a row: blinks must not move the state
+          const bool raw = id(heater_active).state;
+          if (raw == last) act = raw;
+          last = raw;
+          static bool synced = false;
+          static uint32_t t_on = 0;
+          static int prev = 0;
+          if (!synced) {                       // knob rebooted while the heater runs: adopt it, keep ON high
+            synced = true;
+            ESP_LOGI("heater", "boot sync: status line %s", act ? "ACTIVE" : "idle");
+            if (act) id(state) = 2;
+          }
+          int s = id(state);
+          if (s == 4) { prev = s; }            // fault page is acknowledged on the UI
+          if (s == 1 && prev != 1) t_on = millis();
+          if (s == 1 || s == 2) {
+            if (act) s = (s == 1 && millis() - t_on < 60000) ? 1 : 2;   // the status line rises at once: keep "Avvio" (LED blink) for the ~60 s ignition
+            else if (s == 1 && millis() - t_on > 20000) { ESP_LOGW("heater", "no status after 20 s: start failed"); s = 0; }
+            else if (s == 2) { ESP_LOGW("heater", "status dropped while running"); s = 0; }
+          } else if (s == 3 && !act) s = 0;
+          else if (s == 0 && act) s = 3;       // running without our ON: show cooling
+          id(state) = s;
+          prev = s;
+          const bool want_on = (s == 1 || s == 2);
+          if (want_on) id(heater_on_line).turn_on(); else id(heater_on_line).turn_off();
+          // setpoint: knob range 5-35 -> 0 / 1 / 1.5 / 2 / 2.5 V at 0 / 1/4 / 1/2 / 3/4 / full
+          float f = (std::min(35, std::max(5, (int) id(setpoint))) - 5) / 30.0f;
+          static const float fx[] = {0, .25f, .5f, .75f, 1};
+          static const float vy[] = {0, 1.0f, 1.5f, 2.0f, 2.5f};
+          float vs = 2.5f;
+          for (int i = 0; i < 4; i++) if (f <= fx[i + 1]) { vs = vy[i] + (vy[i + 1] - vy[i]) * (f - fx[i]) / (fx[i + 1] - fx[i]); break; }
+          id(pwm_setpoint).set_level(vs / VMAX);
+          // mode on X7.7: Eco 8.67, Normal 1.16, Plus 2.3, Ventilation 4.17, Mountain 6.33; 0 V when off
+          static const float vm[] = {8.67f, 1.16f, 2.3f, 4.17f, 6.33f};
+          int m = std::min(4, std::max(0, (int) id(mode)));
+          id(pwm_mode).set_level(want_on ? vm[m] / VMAX : 0.0f);
+  - interval: 2s
+    then:
+      - lambda: |-
+          auto *w = wifi::global_wifi_component;
+          // "Cambia rete": forget the network in RAM only, so start() opens the hotspot and keeps it
+          // (with a network to rejoin, ESPHome drops the hotspot as soon as it reconnects).
+          // After 5 min reboot: on the new network if one was saved in the portal, else on the old one.
+          static bool forced = false;
+          if (id(improv_ms) != 0 && !forced) {
+            forced = true;
+            w->clear_sta();
+            w->disable();
+            w->enable();
+          }
+          if (forced && millis() - id(improv_ms) > 300000) App.safe_reboot();
+          id(wifi_state) = w->is_ap_active() ? 2 : w->is_connected() ? 1 : 0;
+          if (w->is_connected()) { id(wifi_ssid) = w->wifi_ssid(); id(wifi_rssi) = w->wifi_rssi(); }

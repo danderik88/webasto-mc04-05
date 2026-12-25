@@ -1,0 +1,337 @@
+<title>Knob Interface v1</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&family=IBM+Plex+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: one wiring drawing (harness left, modules centre, CrowPanel right), then the wire list to build from. */
+:root {
+  --bg: #f2f3ef; --panel: #ffffff; --fg: #1c2321; --muted: #5d6763; --rule: #d4d9d4;
+  --box: #e8ece6; --box-edge: #8d978f; --sig: #2f6f5e; --pwr: #c2321f; --gnd: #3a3f3d; --warn: #b8641a; --casing: rgba(27,31,29,.45);
+  --sans: "IBM Plex Sans", system-ui, sans-serif; --mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #141917; --panel: #1b211f; --fg: #e2e7e3; --muted: #9aa59f; --rule: #2e3633;
+  --box: #222a27; --box-edge: #5f6b65; --sig: #6cc3a8; --pwr: #ff7b66; --gnd: #c9d0cc; --warn: #f0a050; --casing: #d7dcd9; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #141917; --panel: #1b211f; --fg: #e2e7e3; --muted: #9aa59f; --rule: #2e3633;
+  --box: #222a27; --box-edge: #5f6b65; --sig: #6cc3a8; --pwr: #ff7b66; --gnd: #c9d0cc; --warn: #f0a050; --casing: #d7dcd9; color-scheme: dark }
+body { background: var(--bg); color: var(--fg); font: 15px/1.55 var(--sans); }
+main { max-width: 1080px; margin: 0 auto; padding-block: 24px 48px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 28px; }
+h1, h2 { margin: 0; text-wrap: balance; }
+h1 { font-size: 1.7rem; }
+h2 { font-size: 1.15rem; }
+p { margin: 0; max-width: 70ch; }
+.lede { color: var(--muted); }
+section { display: grid; gap: 12px; min-width: 0; }
+.scroll { overflow-x: auto; border: 1px solid var(--rule); border-radius: 6px; background: var(--panel); }
+svg { display: block; min-width: 940px; width: 100%; height: auto; }
+svg text { font-family: var(--mono); font-size: 12px; fill: var(--fg); }
+svg .title { font-family: var(--sans); font-weight: 600; font-size: 14px; }
+svg .small { font-size: 10.5px; fill: var(--muted); }
+svg .box { fill: var(--box); stroke: var(--box-edge); stroke-width: 1.2; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+th { font-size: 12px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+td:first-child { font-family: var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.pend td { color: var(--warn); }
+code { font-family: var(--mono); font-size: .92em; }
+ul, ol { margin: 0; padding-left: 1.3em; display: grid; gap: 6px; }
+.warn { border-left: 3px solid var(--warn); padding: 10px 14px; background: var(--panel); border-radius: 0 6px 6px 0; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 22px; font-size: 13px; color: var(--muted); }
+.legend span::before { content: ""; display: inline-block; width: 22px; height: 0; margin-right: 6px; vertical-align: middle; border-top: 3px solid var(--sig); }
+.legend .l-pwr::before { border-color: var(--pwr); }
+.legend .l-gnd::before { border-color: var(--gnd); }
+.legend .l-pend::before { border-top-style: dashed; border-color: var(--warn); }
+</style>
+
+<main>
+  <header style="display:grid;gap:8px">
+    <h1>Knob interface v1</h1>
+    <p class="lede">CrowPanel 1.28" rotary in place of the MC04/05. Ready-made modules only: a 12 V relay (ON line), a single-channel PC817 board (status), a PWM → 0–10 V converter (setpoint), a 12 V → 5 V USB-C buck. The MC04 is unplugged; the knob goes on the heater harness plugs X9(a) and X9(b).</p>
+  </header>
+
+  <section>
+    <h2>Wiring</h2>
+    <div class="legend"><span>signal</span><span class="l-pwr">+12 V</span><span class="l-gnd">GND</span><span class="l-pend">only after the X7.8 check</span></div>
+    <div class="scroll"><svg id="d" viewBox="0 0 1000 600" role="img" aria-label="Wiring diagram of the knob interface"></svg></div>
+    <p class="lede">Every <b>+12 V</b> tag is X9(b).1 red (X7.4, already behind the heater's own 1 A fuse F3). Every <b>GND</b> tag is X9(b).2 brown. Join each net with one lever connector (Wago 221).</p>
+  </section>
+
+  <section>
+    <h2>As built</h2>
+    <p class="lede">The same wiring drawn as the real parts look. Terminal positions on your boards may differ: follow the silkscreen labels.</p>
+    <div class="scroll"><svg id="r" viewBox="0 0 1020 700" role="img" aria-label="Pictorial wiring of the real modules"></svg></div>
+  </section>
+
+  <section>
+    <h2>Wire list</h2>
+    <div class="scroll" style="border:0;background:none"><table>
+      <thead><tr><th>#</th><th>From</th><th>To</th><th>Note</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td>X9(b).1 red, +12 V</td><td>Buck IN+, PWM A V+, relay +</td><td>Fused 1 A inside the heater (F3)</td></tr>
+        <tr><td>2</td><td>X9(b).2 brown, GND</td><td>Buck IN−, PWM A GND, relay −, PC817 INPUT −, PC817 GND</td><td>One GND for everything</td></tr>
+        <tr><td>3</td><td>Buck USB-C</td><td>CrowPanel 4-pin USB header (5V, D−, D+, GND), via a USB cable with the 4-pin plug</td><td>Also the flashing port; no USB-C on the panel itself</td></tr>
+        <tr><td>4</td><td>CrowPanel GPIO44 (UART RX pin)</td><td>Relay S; 4.7 kΩ to GND</td><td>High = relay on. The resistor keeps it off while the chip boots</td></tr>
+        <tr><td>5</td><td>X9(a).3 red, X7.2</td><td>Relay COM</td><td>Works as the MC04 key: closes X7.2 to X7.6 (about 10 mA, measured)</td></tr>
+        <tr><td>6</td><td>Relay NO</td><td>X9(a).4 black, X7.6 ON</td><td>COM/NO order does not matter</td></tr>
+        <tr><td>7</td><td>X9(b).3 yellow/red, X7.1</td><td>PC817 INPUT +</td><td>12 V level, high = running or cooling down</td></tr>
+        <tr><td>8</td><td>PC817 OUT</td><td>CrowPanel GPIO43 (UART TX pin)</td><td>Internal pull-up; low = running or cooling. Leave the VCC terminal of the module unconnected</td></tr>
+        <tr><td>9</td><td>CrowPanel GPIO38 / GND (I2C connector)</td><td>PWM A PWM+ / PWM−</td><td>1 kHz PWM</td></tr>
+        <tr><td>10</td><td>PWM A VOUT</td><td>X9(a).1 blue, X7.11 setpoint +</td><td>Measured ×1.64 the expected (firmware VMAX 15.6 V)</td></tr>
+        <tr><td>11</td><td>PWM A GND</td><td>X9(a).2 white, X7.8 setpoint −</td><td>Measured 0 V to brown with the heater on (2026-12-17): OK</td></tr>
+        <tr class="pend"><td>–</td><td>X9(b).4 white/red, X7.7 mode</td><td>not connected</td><td>Driving it from PWM B stopped the heater from starting</td></tr>
+      </tbody>
+    </table></div>
+    <p class="lede">X9(c) W-bus stays unconnected.</p>
+  </section>
+
+  <section>
+    <h2>Parts</h2>
+    <ul>
+      <li>1 × DollaTek PWM 0–100 % → 0–10 V module (78M12 + LM358 + PC817, Amazon B0CJY5PL4C), the setpoint. Jumper on the low-voltage PWM level. A second one is in the box, unused.</li>
+      <li>1 × single-channel PC817 module (INPUT +/−, output VCC/OUT/GND) for the heater status line.</li>
+      <li>1 × 12 V relay module, 1 channel, high-level trigger (SRD-12VDC, pins S / + / −), contacts COM / NO: the ON line.</li>
+      <li>1 × 12 V → 5 V buck with USB-C output, 2–3 A, input 8–24 V.</li>
+      <li>2 × 4-pin 1.25 mm cable with plug (one end bare): I2C connector (GPIO38 / 39) and UART connector (GPIO44 / 43 used as plain I/O). No FPC cable needed.</li>
+      <li>1 × 4.7 kΩ resistor from GPIO44 to GND (keeps the relay off while the chip boots; its pin has a pull-up then).</li>
+      <li>Printed 2×2 plugs for X9(a) and X9(b) (<code>hardware/connector/</code>), 2 lever connectors.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Before the first power-up</h2>
+    <div class="warn"><ol>
+      <li>Done 2026-12-17: X7.8 white to brown = 0 V (wire 11 is fine). The ON line needs about 10 mA: a PC817 module cannot supply it, hence the relay.</li>
+      <li>Relay test with the contacts disconnected: it must click on ON and stay off at boot.</li>
+      <li>Each PWM module on the bench: the output measured ×1.64 the expected, firmware VMAX is 15.6 V. Check it again after any trimmer change.</li>
+      </ol></div>
+  </section>
+
+  <section>
+    <h2>Firmware mapping</h2>
+    <ul>
+      <li>GPIO44 high = relay on = heater ON. GPIO43 low = heater running or cooling down; fault codes come from its blink pattern.</li>
+      <li>Setpoint: duty = V / Vmax, with 0–2.5 V over the knob range (measured 2026-12-10: min 0, ¼ 1, ½ 1.5, ¾ 2, max 2.5 V).</li>
+      <li>Mode on X7.7: not driven for now. Measured on the MC04: Normal 1.16 V, Plus 2.3 V, Ventilation 4.17 V, Mountain 6.33 V, Eco 8.67 V. Heater off: 0 V.</li>
+    </ul>
+  </section>
+</main>
+<script>
+(function () {   // the as-built drawing still shows the old 2-channel PC817: hidden until it is redone
+  var h = [].slice.call(document.querySelectorAll("h2,h3")).filter(function (x) { return x.textContent.trim() === "As built"; })[0];
+  if (!h) return;
+  var els = [h], e = h.nextElementSibling;
+  while (e && !/^H[23]$/.test(e.tagName) && e.tagName !== "SECTION") { els.push(e); e = e.nextElementSibling; }
+  els.forEach(function (x) { x.style.display = "none"; });
+  var p = document.createElement("p"); p.className = "lede";
+  p.textContent = "As-built drawing removed: it still showed the old 2-channel PC817. Use the diagram above and the wire list.";
+  h.parentNode.insertBefore(p, h);
+})();
+</script>
+
+
+<script>
+(function () {
+  const NS = "http://www.w3.org/2000/svg", svg = document.getElementById("d");
+  const el = (tag, attrs, text) => { const e = document.createElementNS(NS, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; svg.appendChild(e); return e; };
+  const box = (x, y, w, h, title, sub, above) => { el("rect", {x, y, width: w, height: h, rx: 6, class: "box"});
+    const o = above ? -26 : 0;   // above: title sits over the box, clear of the first pin row
+    el("text", {x: x + w / 2, y: y + 20 + o, "text-anchor": "middle", class: "title"}, title);
+    if (sub) el("text", {x: x + w / 2, y: y + 35 + o, "text-anchor": "middle", class: "small"}, sub); };
+  const pin = (x, y, label, side) => { el("circle", {cx: x, cy: y, r: 3.5, fill: "var(--fg)"});
+    el("text", {x: side === "l" ? x + 9 : x - 9, y: y + 4, "text-anchor": side === "l" ? "start" : "end"}, label); };
+  // Wire: dark casing first so white wires read on the light page.
+  const wire = (pts, col, dash) => { const p = pts.map(q => q.join(",")).join(" ");
+    el("polyline", {points: p, fill: "none", stroke: "var(--casing)", "stroke-width": 5.6, "stroke-linejoin": "round", opacity: dash ? 0 : 1});
+    el("polyline", {points: p, fill: "none", stroke: col, "stroke-width": 3, "stroke-linejoin": "round", "stroke-dasharray": dash ? "7 5" : "none"}); };
+  const plus = (x, y, dir) => { const x2 = x + 34 * dir; wire([[x, y], [x2, y]], "var(--pwr)");
+    el("text", {x: x2 + (dir < 0 ? -4 : 4), y: y + 4, "text-anchor": dir < 0 ? "end" : "start", fill: "var(--pwr)", style: "fill:var(--pwr);font-weight:600"}, "+12 V"); };
+  const gnd = (x, y, dir) => { const x2 = x + 30 * dir; wire([[x, y], [x2, y]], "var(--gnd)");
+    for (let i = 0; i < 3; i++) el("line", {x1: x2 + dir * i * 4, y1: y - 9 + i * 3, x2: x2 + dir * i * 4, y2: y + 9 - i * 3, stroke: "var(--gnd)", "stroke-width": 2}); };
+
+  // Harness side
+  box(30, 40, 200, 220, "X9(a)", "heater harness, MC04 plug", 1);
+  pin(230, 70, "1 blue · X7.11 set +", "r"); pin(230, 100, "2 white · X7.8 set −", "r");
+  pin(230, 200, "3 red · X7.2", "r"); pin(230, 230, "4 black · X7.6 ON", "r");
+  box(30, 300, 200, 150, "X9(b)", "heater harness", 1);
+  pin(230, 340, "1 red · +12 V (X7.4)", "r"); pin(230, 370, "2 brown · GND", "r");
+  pin(230, 400, "3 yel/red · X7.1 status", "r"); pin(230, 430, "4 wht/red · X7.7 mode", "r");
+  // Case outline (boards + lever connectors; buck is outside)
+  el("rect", {x: 395, y: 22, width: 230, height: 448, rx: 10, fill: "none", stroke: "var(--muted)", "stroke-width": 1.6, "stroke-dasharray": "9 6"});
+  el("text", {x: 510, y: 15, "text-anchor": "middle", style: "fill:var(--muted);font-size:11px"}, "printed case");
+  // Modules
+  box(410, 40, 200, 110, "PWM → 0–10 V  A", "setpoint");
+  pin(410, 70, "VOUT", "l"); pin(410, 100, "GND", "l"); pin(410, 132, "V+ 12 V", "l");
+  pin(610, 70, "PWM+", "r"); pin(610, 100, "PWM−", "r");
+  box(410, 170, 200, 80, "Relay 12 V", "closes the ON line");
+  pin(410, 200, "COM", "l"); pin(410, 230, "NO", "l");
+  pin(610, 200, "S", "r"); pin(610, 220, "+ 12 V", "r"); pin(610, 240, "−", "r");
+  box(410, 262, 200, 66, "PC817 (1 ch)", "status line");
+  pin(410, 300, "INPUT +", "l"); pin(410, 318, "INPUT −", "l");
+  pin(610, 300, "OUT", "r"); pin(610, 318, "GND", "r");
+  box(410, 340, 200, 120, "PWM → 0–10 V  B", "mode");
+  pin(410, 390, "VOUT", "l"); pin(410, 420, "GND", "l"); pin(410, 445, "V+ 12 V", "l");
+  pin(610, 390, "PWM+", "r"); pin(610, 420, "PWM−", "r");
+  box(410, 490, 200, 85, "Buck 12 → 5 V", "USB-C out");
+  pin(410, 525, "IN+", "l"); pin(410, 555, "IN−", "l"); pin(610, 540, "USB-C", "r");
+  // CrowPanel
+  box(790, 40, 180, 535, "CrowPanel 1.28\"", "ESP32-S3 knob", 1);
+  pin(790, 70, "GPIO38 (I2C SDA)", "l"); pin(790, 100, "GND (I2C)", "l");
+  pin(790, 200, "GPIO44 (UART RX)", "l"); pin(790, 230, "GND (UART)", "l"); pin(790, 260, "GPIO43 (UART TX)", "l");
+  pin(790, 390, "GPIO39 (I2C SCL)", "l"); pin(790, 420, "GND", "l"); pin(790, 540, "USB 4-pin 5 V", "l");
+
+  // Harness → modules (real wire colours)
+  wire([[230, 70], [410, 70]], "#2b6fd6");
+  wire([[230, 100], [410, 100]], "var(--warn)", true);
+  wire([[230, 200], [410, 200]], "#d22b2b");
+  wire([[230, 230], [410, 230]], "#111");
+  wire([[230, 400], [300, 400], [300, 300], [410, 300]], "#e0b020");
+  wire([[230, 430], [330, 430], [330, 390], [410, 390]], "#e8e8e8");
+  plus(230, 340, 1); gnd(230, 370, 1);
+  // Module power and grounds
+  plus(410, 132, -1); plus(410, 445, -1); plus(410, 525, -1);
+  gnd(410, 420, -1); gnd(410, 555, -1);
+  wire([[395, 100], [395, 112]], "var(--gnd)");
+  for (let i = 0; i < 3; i++) el("line", {x1: 386 + i * 3, y1: 112 + i * 3, x2: 404 - i * 3, y2: 112 + i * 3, stroke: "var(--gnd)", "stroke-width": 2});
+  // Modules → CrowPanel
+  wire([[610, 70], [790, 70]], "var(--sig)");
+  wire([[610, 100], [790, 100]], "var(--gnd)");
+  wire([[610, 200], [790, 200]], "var(--sig)");
+  wire([[610, 240], [700, 240], [700, 230], [790, 230]], "var(--gnd)");
+  wire([[610, 300], [700, 300], [700, 260], [790, 260]], "var(--sig)");
+  gnd(610, 318, 1); gnd(410, 318, -1); plus(610, 220, 1);
+  wire([[610, 390], [790, 390]], "var(--sig)");
+  wire([[610, 420], [790, 420]], "var(--gnd)");
+  wire([[610, 540], [790, 540]], "var(--sig)");
+})();
+
+// Pictorial view: real-looking parts, curved wires in the real colours.
+(function () {
+  const NS = "http://www.w3.org/2000/svg", svg = document.getElementById("r");
+  const el = (tag, a, text, parent) => { const e = document.createElementNS(NS, tag);
+    for (const k in a) e.setAttribute(k, a[k]); if (text != null) e.textContent = text; (parent || svg).appendChild(e); return e; };
+  const wires = el("g", {}), parts = el("g", {}), top = el("g", {});
+  const label = (x, y, t, anchor, col, size) => el("text", {x, y, "text-anchor": anchor || "middle",
+    style: `fill:${col || "var(--fg)"};font-size:${size || 11}px`}, t, top);
+  const pcb = (x, y, w, h, name) => { el("rect", {x, y, width: w, height: h, rx: 5, fill: "#1f4fa8", stroke: "#123673"}, null, parts);
+    for (const [cx, cy] of [[x + 9, y + 9], [x + w - 9, y + 9], [x + 9, y + h - 9], [x + w - 9, y + h - 9]])
+      el("circle", {cx, cy, r: 4.5, fill: "#dfe3e8", stroke: "#9aa3ad"}, null, parts);
+    el("text", {x: x + w / 2, y: y + h / 2 + 4, "text-anchor": "middle", style: "fill:#ffffff;font-size:12px;font-weight:600"}, name, parts); };
+  const chip = (x, y, w, h) => el("rect", {x, y, width: w, height: h, rx: 1.5, fill: "#1a1a1a"}, null, parts);
+  // Green screw terminal; pts = [[x,y,label],...], horizontal or vertical block around them.
+  const screws = (pts, vertical, side) => {
+    const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+    const x0 = Math.min(...xs) - 12, y0 = Math.min(...ys) - 12;
+    el("rect", {x: x0, y: y0, width: Math.max(...xs) - x0 + 12, height: Math.max(...ys) - y0 + 12, rx: 2, fill: "#2fae5b", stroke: "#1d7a3c"}, null, parts);
+    for (const [x, y, t] of pts) {
+      el("circle", {cx: x, cy: y, r: 7, fill: "#d8dde2", stroke: "#8a939b"}, null, parts);
+      el("line", {x1: x - 5, y1: y - 5, x2: x + 5, y2: y + 5, stroke: "#6b737a", "stroke-width": 1.6}, null, parts);
+      const o = {l: [-14, 4, "end"], r: [14, 4, "start"], t: [0, -15, "middle"], b: [0, 22, "middle"]}[side];
+      label(x + o[0], y + o[1], t, o[2], "var(--fg)", 10.5);
+    } };
+  const D = {l: [-1, 0], r: [1, 0], t: [0, -1], b: [0, 1]};
+  const wire = (a, b, col, opt) => { opt = opt || {};
+    const dist = Math.hypot(b[0] - a[0], b[1] - a[1]), k = Math.max(45, dist * (opt.k || .42));
+    const da = D[a[2]], db = D[b[2]];
+    const d = `M${a[0]},${a[1]} C${a[0] + da[0] * k},${a[1] + da[1] * k} ${b[0] + db[0] * k},${b[1] + db[1] * k} ${b[0]},${b[1]}`;
+    el("path", {d, fill: "none", stroke: "var(--casing)", "stroke-width": (opt.w || 3.4) + 2.6, opacity: 1, "stroke-linecap": "round"}, null, wires);
+    el("path", {d, fill: "none", stroke: col, "stroke-width": opt.w || 3.4, "stroke-linecap": "round", "stroke-dasharray": opt.dash ? "8 6" : "none"}, null, wires); };
+
+  // Heater harness: cable from the left into the two printed 2x2 plugs.
+  const plug = (x, y, name, pins) => {
+    el("path", {d: `M0,${y + 45} C25,${y + 45} 20,${y + 45} ${x},${y + 45}`, stroke: "#3c3f3e", "stroke-width": 16, fill: "none", "stroke-linecap": "round"}, null, parts);
+    el("rect", {x, y, width: 90, height: 90, rx: 6, fill: "#202322", stroke: "#000"}, null, parts);
+    el("rect", {x: x + 30, y: y - 7, width: 30, height: 9, rx: 2, fill: "#9a9d9c", stroke: "#000"}, null, parts);   // key tab, always on top
+    label(x + 45, y + 82, "key tab up", "middle", "var(--muted)", 8);
+    label(x + 45, y - 16, name, "middle", "var(--fg)", 12.5);
+    pins.forEach(([px, py, col, t], i) => {
+      el("rect", {x: x + px - 11, y: y + py - 11, width: 22, height: 22, rx: 3, fill: "#0d0e0e", stroke: "#4a4f4d"}, null, parts);
+      el("circle", {cx: x + px, cy: y + py, r: 6, fill: col, stroke: "#000"}, null, parts);
+      label(x + px + (px < 45 ? -16 : 16), y + py + 4, String(i + 1), px < 45 ? "end" : "start", "var(--muted)", 10);
+    }); };
+  plug(70, 70, "X9(a) plug · BLUE dot", [[25, 65, "#2b6fd6"], [25, 25, "#f4f4f4"], [65, 25, "#d22b2b"], [65, 65, "#111"]]);
+  plug(70, 330, "X9(b) plug · RED dot", [[25, 65, "#d22b2b"], [25, 25, "#8a5a2b"], [65, 25, "#e0b020"], [65, 65, "#e8e8e8"]]);
+  label(35, 192, "to heater", "middle", "var(--muted)", 10); label(35, 452, "to heater", "middle", "var(--muted)", 10);
+  const A = {blue: [95, 135, "b"], white: [95, 95, "t"], red2: [135, 95, "t"], black: [135, 135, "r"],
+             p12: [95, 395, "b"], brown: [95, 355, "t"], yel: [135, 355, "t"], wr: [135, 395, "r"]};
+
+  // Wago 221-415 lever connectors.
+  const wago = (x, y, name, col) => { el("rect", {x, y, width: 112, height: 40, rx: 4, fill: "rgba(200,205,210,.55)", stroke: "#8b9299"}, null, parts);
+    for (let i = 0; i < 5; i++) el("rect", {x: x + 6 + i * 21, y: y + 22, width: 16, height: 14, rx: 2, fill: "#f08a1c", stroke: "#b5600a"}, null, parts);
+    label(x + 56, y + 58, name, "middle", col, 11.5);
+    return i => [x + 14 + i * 21, y, "t"]; };
+  const W12 = wago(215, 500, "Wago +12 V", "var(--pwr)"), WG = wago(215, 600, "Wago GND", "var(--fg)");
+
+  // PWM -> 0-10 V modules (78M12, LM358, PC817, blue trimmer).
+  const pwm = (x, y, name) => { pcb(x, y, 170, 140, name);
+    chip(x + 30, y + 30, 30, 22); chip(x + 100, y + 72, 22, 26); chip(x + 40, y + 92, 26, 20);
+    el("rect", {x: x + 118, y: y + 30, width: 34, height: 26, rx: 2, fill: "#2d5be3", stroke: "#173a9e"}, null, parts);
+    el("circle", {cx: x + 146, cy: y + 50, r: 4, fill: "#d9b44a"}, null, parts);
+    label(x + 135, y + 70, "trimmer", "middle", "#cfe0ff", 9);
+    screws([[x + 70, y, "V+"], [x + 100, y, "GND"]], false, "t");
+    screws([[x, y + 50, "VOUT"], [x, y + 90, "GND"]], true, "l");
+    screws([[x + 170, y + 50, "PWM+"], [x + 170, y + 90, "PWM−"]], true, "r");
+    return {vp: [x + 70, y, "t"], g: [x + 100, y, "t"], vout: [x, y + 50, "l"], og: [x, y + 90, "l"], pp: [x + 170, y + 50, "r"], pm: [x + 170, y + 90, "r"]}; };
+  const PA = pwm(445, 40, "PWM A · setpoint"), PB = pwm(445, 395, "PWM B · mode");
+
+  // PC817 board: outputs left, inputs right.
+  pcb(470, 225, 130, 110, "PC817 × 2");
+  chip(505, 245, 22, 18); chip(545, 245, 22, 18);
+  screws([[470, 245, "V1"], [470, 268, "G"], [470, 291, "V2"], [470, 314, "G"]], true, "l");
+  screws([[600, 245, "IN1"], [600, 268, "G"], [600, 291, "IN2"], [600, 314, "G"]], true, "r");
+  label(535, 345, "yellow jumpers: take out", "middle", "var(--warn)", 9);
+  const O = {v1: [470, 245, "l"], g1: [470, 268, "l"], v2: [470, 291, "l"], g2: [470, 314, "l"], in1: [600, 245, "r"], gi1: [600, 268, "r"], in2: [600, 291, "r"], gi2: [600, 314, "r"]};
+
+  // Buck with USB-C.
+  el("rect", {x: 200, y: 22, width: 436, height: 640, rx: 12, fill: "none", stroke: "var(--muted)", "stroke-width": 1.6, "stroke-dasharray": "10 7"}, null, parts);
+  label(418, 682, "printed case: 2 PWM modules, PC817 board, 2 Wago", "middle", "var(--muted)", 11);
+  pcb(670, 590, 120, 64, "Buck 12→5 V");
+  label(730, 584, "outside the case", "middle", "var(--muted)", 10);
+  screws([[670, 607, "IN+"], [670, 637, "IN−"]], true, "l");
+  el("rect", {x: 782, y: 612, width: 14, height: 20, rx: 4, fill: "#c9ced3", stroke: "#7d858c"}, null, parts);
+
+  // CrowPanel seen from the back: silver ring, 4-pin cables on I2C and UART, USB 4-pin.
+  const cx = 890, cy = 330;
+  el("circle", {cx, cy, r: 118, fill: "#c7ccd1", stroke: "#8e959b", "stroke-width": 2}, null, parts);
+  el("circle", {cx, cy, r: 100, fill: "#24282b"}, null, parts);
+  el("text", {x: cx, y: cy - 30, "text-anchor": "middle", style: "fill:#e9ecee;font-size:13px;font-weight:600"}, "CrowPanel 1.28\"", parts);
+  el("text", {x: cx, y: cy - 13, "text-anchor": "middle", style: "fill:#9fa7ad;font-size:10.5px"}, "back side", parts);
+  // Real back (photo): FPC 12p at the top, 4-pin USB header (5V D- D+ GND) top right, I2C bottom left, UART bottom right. No USB-C on the panel.
+  el("text", {x: cx, y: cy - 70, "text-anchor": "middle", style: "fill:#9fa7ad;font-size:9.5px"}, "FPC (unused)", parts);
+  el("rect", {x: cx + 44, y: cy - 78, width: 24, height: 10, fill: "#f3f0e6"}, null, parts);
+  el("text", {x: cx + 56, y: cy - 56, "text-anchor": "middle", style: "fill:#9fa7ad;font-size:9.5px"}, "USB 4p", parts);
+  el("rect", {x: cx - 64, y: cy + 52, width: 26, height: 11, fill: "#f3f0e6"}, null, parts);
+  el("text", {x: cx - 51, y: cy + 78, "text-anchor": "middle", style: "fill:#9fa7ad;font-size:9.5px"}, "I2C 4p", parts);
+  el("rect", {x: cx + 24, y: cy + 52, width: 26, height: 11, fill: "#f3f0e6"}, null, parts);
+  el("text", {x: cx + 37, y: cy + 78, "text-anchor": "middle", style: "fill:#9fa7ad;font-size:9.5px"}, "UART", parts);
+  // UART connector used as two plain I/O (GPIO44 = ON, GPIO43 = status) + GND
+  el("path", {d: `M${cx + 37},${cy + 63} C${cx + 37},${cy + 110} 880,470 874,505`, stroke: "#2a2d2f", "stroke-width": 8, fill: "none"}, null, parts);
+  el("rect", {x: 860, y: 505, width: 28, height: 58, rx: 3, fill: "#f3f0e6", stroke: "#a8a290"}, null, parts);
+  const B = {io12: [860, 517, "l"], io4: [860, 534, "l"], gnd: [860, 551, "l"]};
+  [["44 RX = ON", 517], ["43 TX = status", 534], ["GND", 551]].forEach(([t, y]) => label(894, y + 4, t, "start", "var(--muted)", 10));
+  // I2C cable to a small housing
+  el("path", {d: `M${cx - 51},${cy + 63} C${cx - 51},${cy + 150} 800,${cy + 150} 760,${cy + 160}`, stroke: "#2a2d2f", "stroke-width": 8, fill: "none"}, null, parts);
+  el("rect", {x: 730, y: 470, width: 28, height: 62, rx: 3, fill: "#f3f0e6", stroke: "#a8a290"}, null, parts);
+  const I = {sda: [730, 480, "l"], scl: [730, 495, "l"], gnd: [730, 510, "l"]};
+  [["38 SDA", 480], ["39 SCL", 495], ["GND", 510], ["3V3 n.c.", 525]].forEach(([t, y]) => label(764, y + 4, t, "start", "var(--muted)", 10));
+
+  // Wires
+  wire(A.blue, PA.vout, "#2b6fd6");
+  wire(A.white, PA.og, "#f0a050", {dash: true});
+  wire(A.red2, O.v1, "#d22b2b");
+  wire(A.black, O.g1, "#111111");
+  wire(A.yel, O.in2, "#e0b020", {k: .62});
+  wire(A.wr, PB.vout, "#e8e8e8");
+  wire(A.p12, W12(0), "#d22b2b"); wire(A.brown, WG(0), "#8a5a2b");
+  wire(W12(1), PA.vp, "#d22b2b"); wire(W12(2), PB.vp, "#d22b2b"); wire(W12(3), [670, 607, "l"], "#d22b2b");
+  wire(WG(1), PA.g, "#222"); wire(WG(2), PB.g, "#222"); wire(WG(3), [670, 637, "l"], "#222"); wire(WG(4), O.gi2, "#222"); wire(O.g2, O.gi2, "#222", {k: 1.1});
+  wire(B.io12, O.in1, "#2f9e7e"); wire(B.io4, O.v2, "#7a4fd1", {k: .6});
+  label(O.v2[0] - 10, O.v2[1] + 14, "TX (GPIO43) → V2", "end", "#7a4fd1", 10);
+  label(B.io4[0] + 12, B.io4[1] - 8, "TX → PC817 V2 (not PWM)", "start", "#7a4fd1", 10); wire(B.gnd, O.gi1, "#222");
+  wire(I.sda, PA.pp, "#2f9e7e"); wire(I.scl, PB.pp, "#2f9e7e"); wire(I.gnd, PA.pm, "#222"); wire(I.gnd, PB.pm, "#222");
+  el("path", {d: `M796,622 H1000 V${cy - 73} H${cx + 70}`, stroke: "#3a3d3f", "stroke-width": 7, fill: "none", "stroke-linejoin": "round"}, null, wires);
+  label(900, 640, "USB cable to the 4-pin plug", "middle", "var(--muted)", 10);
+})();
+</script>

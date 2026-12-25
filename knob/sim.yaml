@@ -1,0 +1,97 @@
+# Desktop simulator of the knob UI (ui.yaml), same code as the CrowPanel.
+# Mouse = finger (click = tap, drag = swipe). Keys: Left/Right = turn the knob,
+# Space = press the knob, F = demo fault, W = cycle WiFi state (connected / hotspot / offline). The dot in the top-left corner is the LED ring.
+# Run (Mac mini, SDL2 from Homebrew): esphome run sim.yaml
+
+substitutions:
+  heater_real: "false"   # simulator: the heater is simulated
+  ap_pw: "demo1234"
+
+packages:
+  ui: !include ui.yaml
+
+esphome:
+  name: webasto-knob-sim
+  platformio_options:
+    build_flags: [-DLV_USE_COLOR_FILTER=1]
+  on_boot:
+    - priority: -100
+      then:
+        - script.execute: refresh
+        - lambda: id(wifi_state) = 1; id(wifi_ssid) = "Camper"; id(wifi_rssi) = -58;
+
+host:
+
+logger:
+  level: WARN
+
+time:
+  - platform: host
+    id: clk
+    timezone: Europe/Rome
+
+display:
+  - platform: sdl
+    id: lcd
+    show_test_card: false
+    update_interval: never
+    auto_clear_enabled: false
+    dimensions:
+      width: 240
+      height: 240
+
+touchscreen:
+  - platform: sdl
+    on_touch:
+      - lambda: id(touch_down).execute(touch.x, touch.y);
+    on_update:
+      - lambda: "for (auto &t : touches) id(touch_move).execute(t.x, t.y);"
+    on_release:
+      - script.execute: touch_up
+
+output:
+  - {platform: template, id: bl_out, type: float, write_action: []}
+  - {platform: template, id: ring_r, type: float, write_action: []}
+  - {platform: template, id: ring_g, type: float, write_action: []}
+  - {platform: template, id: ring_b, type: float, write_action: []}
+
+light:
+  - platform: monochromatic
+    id: backlight
+    output: bl_out
+  - platform: rgb
+    id: ring
+    red: ring_r
+    green: ring_g
+    blue: ring_b
+
+sensor:
+  - {platform: template, id: room_temp, lambda: "return 21.5;", update_interval: never}   # stands in for the HA camper temperature
+
+binary_sensor:
+  - {platform: template, id: night_mode, lambda: "return false;"}   # stands in for the HA night switch
+  - platform: sdl
+    id: key_left
+    key: SDLK_LEFT
+    on_press:
+      - script.execute: {id: input, ev: -1}
+  - platform: sdl
+    id: key_right
+    key: SDLK_RIGHT
+    on_press:
+      - script.execute: {id: input, ev: 1}
+  - platform: sdl
+    id: key_space
+    key: SDLK_SPACE
+    on_press:
+      - script.execute: knob_press
+  - platform: sdl
+    id: key_f
+    key: SDLK_f
+    on_press:
+      - script.execute: {id: input, ev: 50}
+  - platform: sdl
+    id: key_w
+    key: SDLK_w
+    on_press:
+      - lambda: id(wifi_state) = (id(wifi_state) + 2) % 3;

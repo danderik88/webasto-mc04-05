@@ -1,0 +1,691 @@
+# Knob UI shared by the CrowPanel (device.yaml) and the desktop simulator (sim.yaml).
+# The platform file provides: display `lcd`, time `clk`, lights `backlight` and `ring`,
+# and feeds the input script (knob) and the touch_* scripts (touchscreen).
+#
+# Controls (same meaning everywhere):
+#   turn the knob / swipe   = next / previous (home screen: turn = temperature, swipe = mode)
+#   press the knob / tap    = choose / confirm
+#   tap "‹ Indietro" at the bottom = one level back; any page goes home by itself after 15 s
+# Pages: 0 home, 1 menu, 2 confirm switch-off, 3 mode, 4 timer, 5 daily program, 6 fault, 7 dimmed.
+# Menu cards: 0 Accendi/Spegni, 1 Modalità, 2 Timer, 3 Programma, 4 WiFi, 5 Esci. Page 8 = WiFi.
+# Heater states (simulated in the demo): 0 off, 1 starting, 2 running, 3 cooling, 4 fault.
+
+substitutions:
+  c_page: "0x0E1116"
+  c_tile: "0x20252E"
+  c_text: "0xF2F2F4"
+  c_muted: "0x8A909A"
+  c_heat: "0xE8845C"     # everything that heats
+  c_vent: "0xF2E2C4"     # ventilation: warm white, no heating
+  c_cool: "0x8FD3FF"     # cooling down: light blue
+  c_ok: "0x34C759"
+  c_err: "0xE5484D"
+
+globals:
+  - {id: setpoint, type: int, restore_value: true, initial_value: "21"}
+  - {id: state, type: int, initial_value: "0"}
+  - {id: mode, type: int, restore_value: true, initial_value: "1"}          # Eco, Normale, Plus, Ventilazione, Montagna
+  - {id: pend, type: int, initial_value: "1"}          # mode shown on the mode page, applied only on confirm
+  - {id: start_left, type: int, initial_value: "0"}
+  - {id: cool_left, type: int, initial_value: "0"}
+  - {id: fault, type: int, initial_value: "0"}         # F code
+  - {id: timer_left, type: int, initial_value: "0"}    # s until the timer switches off (0 = no timer)
+  - {id: timer_pick, type: int, initial_value: "2"}    # index into the timer options
+  - {id: sched_on, type: bool, restore_value: true, initial_value: "false"}
+  - {id: on_min, type: int, restore_value: true, initial_value: "390"}      # 06:30
+  - {id: off_min, type: int, restore_value: true, initial_value: "480"}     # 08:00
+  - {id: last_min, type: int, initial_value: "-1"}
+  - {id: ui, type: int, initial_value: "0"}            # page
+  - {id: card, type: int, initial_value: "0"}          # menu card
+  - {id: sub, type: int, initial_value: "0"}           # program card: 0 on/off, 1 start, 2 stop, 3 done
+  - {id: sel, type: int, initial_value: "0"}           # confirm page: 0 No, 1 Sì
+  - {id: editing, type: bool, initial_value: "false"}  # program: changing a time
+  - {id: idle_s, type: int, initial_value: "0"}
+  - {id: scr, type: int, initial_value: "0"}           # 0 on, 1 dimmed, 2 standby
+  - {id: mode_flash, type: int, initial_value: "0"}
+  - {id: dim_s, type: int, restore_value: true, initial_value: "30"}      # dim after (s)
+  - {id: standby_s, type: int, restore_value: true, initial_value: "120"} # standby after (s)
+  - {id: led_level, type: int, restore_value: true, initial_value: "20"}    # ring brightness % (HA setting later)
+  - {id: blink, type: bool, initial_value: "false"}
+  # touch tracking
+  - {id: t_x0, type: int, initial_value: "0"}
+  - {id: t_y0, type: int, initial_value: "0"}
+  - {id: t_x, type: int, initial_value: "0"}
+  - {id: t_y, type: int, initial_value: "0"}
+  - {id: t_ms, type: uint32_t, initial_value: "0"}
+  - {id: t_wake, type: bool, initial_value: "false"}
+  - {id: t_down, type: bool, initial_value: "false"}
+  - {id: btn_ms, type: uint32_t, initial_value: "0"}   # last knob press (the press also touches the glass)
+  # WiFi, filled by the platform file: 0 not connected, 1 connected, 2 setup hotspot active
+  - {id: wifi_state, type: int, initial_value: "0"}
+  - {id: wifi_ssid, type: std::string, initial_value: '""'}
+  - {id: wifi_rssi, type: int, initial_value: "0"}
+  - {id: improv_ms, type: uint32_t, initial_value: "0"}   # "Cambia rete" pressed: the platform starts the setup hotspot
+
+font:
+  - file: "gfonts://Inter@200"
+    id: f_big
+    size: 68
+    glyphs: "0123456789°-: F"
+  - file:   # Material Design Icons: power, snowflake, tune, timer, calendar-clock, home
+      type: web
+      url: "https://cdn.jsdelivr.net/npm/@mdi/font@7.4.47/fonts/materialdesignicons-webfont.ttf"
+    id: f_icon
+    size: 46
+    glyphs: ["\U000F0425", "\U000F0717", "\U000F062E", "\U000F051B", "\U000F00F0", "\U000F02DC", "\U000F05A9", "\U000F05AA"]
+  - file: "gfonts://Inter@600"
+    id: f_title
+    size: 30
+    glyphsets: [GF_Latin_Core]
+  - file: "gfonts://Inter@500"
+    id: f_mid
+    size: 20
+    glyphsets: [GF_Latin_Core]
+  - file: "gfonts://Inter@500"
+    id: f_small
+    size: 14
+    glyphsets: [GF_Latin_Core]
+
+interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          auto go = [](int p) { id(lv).show_page(p, LV_SCREEN_LOAD_ANIM_NONE, 0); id(ui) = p; id(editing) = false; };
+          auto stop = []() { id(state) = 3; id(cool_left) = 20; id(timer_left) = 0; };
+          id(blink) = !id(blink);
+          if (!${heater_real} && id(state) == 1 && --id(start_left) <= 0) id(state) = 2;
+          if (!${heater_real} && id(state) == 3 && --id(cool_left) <= 0) id(state) = 0;   // real heater: state 3 -> 0 comes from the status line
+          if ((id(state) == 1 || id(state) == 2) && id(timer_left) > 0 && --id(timer_left) == 0) stop();
+          if (id(mode_flash) > 0) id(mode_flash)--;
+
+          // daily program
+          auto t = id(clk).now();
+          if (t.is_valid()) {
+            int m = t.hour * 60 + t.minute;
+            if (m != id(last_min)) {
+              id(last_min) = m;
+              if (id(sched_on) && m == id(on_min) && id(state) == 0) {
+                id(state) = 1; id(start_left) = 5;
+                if (id(scr) == 2) { id(scr) = 1; id(idle_s) = id(dim_s); }   // show the dimmed screen again
+              }
+              if (id(sched_on) && m == id(off_min) && (id(state) == 1 || id(state) == 2)) stop();
+            }
+          }
+
+          // screen: pages go home after 15 s, dim after 30 s, never off
+          ++id(idle_s);
+          const int p = id(ui);
+          if (id(state) == 4) {
+            id(idle_s) = 0;
+            if (p != 6) { id(scr) = 0; go(6); }
+          } else if ((p >= 1 && p <= 5 && id(idle_s) >= 15) || (p == 8 && id(idle_s) >= 120 && id(wifi_state) != 2)) {
+            go(0);
+          } else if (id(idle_s) >= id(dim_s) && id(scr) == 0 && p != 8) {
+            id(scr) = 1; id(ui) = 7;
+            id(lv).show_page(7, LV_SCREEN_LOAD_ANIM_FADE_IN, 400);
+          }   // no standby: the clock screen stays on, dimmed, for good
+      - script.execute: refresh
+
+script:
+  # Touch gestures, called by the platform touchscreen. Only clean taps and clear swipes count.
+  - id: touch_down
+    parameters: {x: int, y: int}
+    then:
+      - lambda: |-
+          id(t_x0) = id(t_x) = x;
+          id(t_y0) = id(t_y) = y;
+          id(t_ms) = millis();
+          id(t_wake) = id(scr) != 0;      // a touch on a sleeping screen only wakes it
+          id(t_down) = true;
+          id(input).execute(99);
+  - id: touch_move
+    mode: restart
+    parameters: {x: int, y: int}
+    then:
+      - lambda: id(t_x) = x; id(t_y) = y;
+  - id: touch_up
+    then:
+      - lambda: |-
+          id(t_down) = false;
+          if (id(t_wake)) return;
+          // pressing the knob pushes the glass too: a touch that came with a press is not a tap
+          if (id(btn_ms) != 0 && id(btn_ms) + 150 >= id(t_ms)) return;
+          int dx = id(t_x) - id(t_x0), dy = id(t_y) - id(t_y0);
+          if (abs(dx) > 50 && abs(dx) > 2 * abs(dy)) id(input).execute(dx < 0 ? 4 : 5);
+          else if (abs(dx) < 25 && abs(dy) < 25 && millis() - id(t_ms) < 600) id(input).execute(7);
+  # Knob press, called by the platform button.
+  - id: knob_press
+    then:
+      - lambda: |-
+          id(btn_ms) = millis();
+          if (id(t_down) && id(t_wake)) return;   // this press already woke the screen via the glass
+          id(input).execute(2);
+
+  # Every input lands here.
+  # ev: 1/-1 knob turn, 2 knob press, 4 swipe left (= next), 5 swipe right (= previous),
+  #     7 tap at (t_x, t_y), 50 demo fault, 99 touch down (wake only).
+  - id: input
+    mode: queued
+    max_runs: 8
+    parameters:
+      ev: int
+    then:
+      - lambda: |-
+          auto go = [](int p) { id(lv).show_page(p, LV_SCREEN_LOAD_ANIM_NONE, 0); id(ui) = p; id(editing) = false; };
+          auto start = []() { id(state) = 1; id(start_left) = 5; };
+          auto stop = []() { id(state) = 3; id(cool_left) = 20; id(timer_left) = 0; };
+          static const int timer_opts[] = {0, 30, 60, 90, 120, 180, 240, 360, 480};   // minutes
+
+          id(idle_s) = 0;
+          if (id(scr) != 0) {                 // the first input only wakes the screen
+            id(scr) = 0;
+            go(id(state) == 4 ? 6 : 0);
+            id(refresh).execute();
+            return;
+          }
+          if (ev == 99) return;
+          if (ev == 50) {                     // demo: next fault code
+            static const int codes[] = {1, 3, 10, 12};
+            static int k = 0;
+            id(fault) = codes[k++ % 4]; id(state) = 4; go(6);
+            id(refresh).execute();
+            return;
+          }
+          const int page = id(ui);
+          const int step = (ev == 1 || ev == 4) ? 1 : (ev == -1 || ev == 5) ? -1 : 0;
+          const bool press = ev == 2 || ev == 7;
+          const bool tap = ev == 7;
+          const int tx = id(t_x), ty = id(t_y);
+
+          // "‹ Indietro" at the bottom of every page except home, fault and dimmed
+          if (tap && ty > 196 && ((page >= 1 && page <= 5) || page == 8)) {
+            if (page == 5 && id(editing)) id(editing) = false;
+            else go(page == 1 ? 0 : 1);
+            id(refresh).execute();
+            return;
+          }
+
+          switch (page) {
+            case 0:                           // home
+              if (ev == 1 && id(setpoint) < 35) id(setpoint)++;
+              if (ev == -1 && id(setpoint) > 5) id(setpoint)--;
+              // a swipe only proposes the next mode: it must be confirmed on the mode page
+              if (ev == 4 || ev == 5) { id(pend) = (id(mode) + (ev == 4 ? 1 : 4)) % 5; go(3); }
+              if (press) { id(card) = 0; go(1); }
+              break;
+            case 1:                           // menu, one card at a time
+              if (step) id(card) = (id(card) + step + 6) % 6;
+              if (press) switch (id(card)) {
+                case 0:
+                  if (id(state) == 0) { start(); go(0); }
+                  else if (id(state) <= 2) { id(sel) = 0; go(2); }
+                  else go(0);                 // already cooling down
+                  break;
+                case 1: id(pend) = id(mode); go(3); break;
+                case 2: {
+                  int pick = 2;               // default 1 h; with a running timer it opens on "Annulla timer" (press = cancel, turn = new value)
+                  if (id(timer_left) > 0) pick = 0;
+                  id(timer_pick) = pick; go(4);
+                  break;
+                }
+                case 3: id(sub) = 0; go(5); break;
+                case 4: go(8); break;
+                case 5: go(0); break;
+              }
+              break;
+            case 2:                           // confirm switch-off, default No
+              if (step) id(sel) = 1 - id(sel);
+              if (press) {
+                int choice = tap ? ((ty >= 90 && ty <= 175) ? (tx < 120 ? 0 : 1) : -1) : id(sel);
+                if (choice == 1) { stop(); go(0); }
+                if (choice == 0) go(1);
+              }
+              break;
+            case 3:                           // mode: swipe/turn = browse, press = confirm
+              if (step) id(pend) = (id(pend) + step + 5) % 5;
+              if (press) { id(mode) = id(pend); id(mode_flash) = 2; go(0); }
+              break;
+            case 4:                           // timer: "Accendi per" / "Spegni tra"
+              if (step) id(timer_pick) = std::max(0, std::min(8, id(timer_pick) + step));
+              if (press) {
+                int mins = timer_opts[id(timer_pick)];
+                if (mins == 0) id(timer_left) = 0;
+                else if (id(state) != 3) {
+                  id(timer_left) = mins * 60;
+                  if (id(state) == 0) start();
+                }
+                go(0);
+              }
+              break;
+            case 5:                           // daily program
+              if (id(editing)) {
+                int &v = id(sub) == 1 ? id(on_min) : id(off_min);
+                int d = step * 10;
+                if (tap && tx < 80) d = -10;
+                else if (tap && tx > 160) d = 10;
+                else if (press) id(editing) = false;   // OK
+                v = (v + d + 1440) % 1440;
+              } else {
+                if (step) id(sub) = (id(sub) + step + 4) % 4;
+                if (press) {
+                  if (id(sub) == 0) id(sched_on) = !id(sched_on);
+                  if (id(sub) == 1 || id(sub) == 2) { id(editing) = true; id(sched_on) = true; }
+                  if (id(sub) == 3) go(0);
+                }
+              }
+              break;
+            case 8:                           // WiFi: press = start the setup hotspot (QR)
+              if (press && id(wifi_state) == 1) id(improv_ms) = millis();
+              break;
+            case 6:                           // fault: press = acknowledge
+              if (press) { id(state) = 0; go(0); }
+              break;
+          }
+          id(refresh).execute();
+
+  - id: refresh
+    mode: restart
+    then:
+      - lambda: |-
+          const int st = id(state), page = id(ui);
+          const bool heating = st == 1 || st == 2;
+          const bool vent = heating && id(mode) == 3;
+          auto col = [](uint32_t c) { return lv_color_hex(c); };
+          auto show = [](lv_obj_t *o, bool on) {
+            if (on) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+          };
+          static const char *modes[] = {"Eco", "Normale", "Plus", "Ventilazione", "Montagna"};
+          char buf[64];
+          auto dur = [](char *b, size_t n, int mins) {
+            if (mins < 60) snprintf(b, n, "%d min", mins);
+            else if (mins % 60) snprintf(b, n, "%d h %02d", mins / 60, mins % 60);
+            else snprintf(b, n, "%d h", mins / 60);
+          };
+          static const uint32_t mode_col[] = {${c_ok}, ${c_heat}, ${c_heat}, ${c_vent}, ${c_heat}};
+          uint32_t st_col = st == 0 ? ${c_muted} : st == 3 ? ${c_cool} : st == 4 ? ${c_err} : mode_col[id(mode)];
+
+          // home
+          lv_arc_set_value(id(arc_sp), id(setpoint));
+          lv_obj_set_style_arc_color(id(arc_sp), col(st_col), LV_PART_INDICATOR);
+          snprintf(buf, sizeof buf, "%d°", id(setpoint));
+          lv_label_set_text(id(lbl_temp), buf);
+          if (st == 3) snprintf(buf, sizeof buf, "Raffreddamento %d s", id(cool_left));
+          else snprintf(buf, sizeof buf, "%s", st == 0 ? "Spenta" : st == 1 ? "Avvio..." : st == 4 ? "Guasto" : vent ? "Ventilazione" : "Riscalda");
+          lv_label_set_text(id(lbl_state), buf);
+          lv_obj_set_style_text_color(id(lbl_state), col(st_col), LV_PART_MAIN);
+          if (id(timer_left) > 0) {
+            char d[16]; dur(d, sizeof d, (id(timer_left) + 59) / 60);
+            snprintf(buf, sizeof buf, "Spegne tra %s", d);
+          } else if (id(sched_on)) {           // only the next program event fits inside the arc
+            const bool on = st == 1 || st == 2;
+            int v = on ? id(off_min) : id(on_min);
+            snprintf(buf, sizeof buf, "%s %02d:%02d", on ? "Spegne alle" : "Accende alle", v / 60, v % 60);
+          }
+          else snprintf(buf, sizeof buf, "ora 18,5°");
+          lv_label_set_text(id(lbl_info), buf);
+          snprintf(buf, sizeof buf, "‹  %s  ›", modes[id(mode)]);
+          lv_label_set_text(id(lbl_mode), buf);
+          lv_obj_set_style_text_color(id(lbl_mode), col(id(mode_flash) || id(mode) == 0 ? mode_col[id(mode)] : ${c_text}), LV_PART_MAIN);
+
+          // menu card
+          const char *title = "", *subt = "";
+          char sb[48] = "";
+          switch (id(card)) {
+            case 0:
+              title = st == 0 ? "Accendi" : st == 3 ? "Attendi" : "Spegni";
+              if (st == 3) { snprintf(sb, sizeof sb, "Si raffredda: %d s", id(cool_left)); subt = sb; }
+              else subt = st == 0 ? "La stufa è spenta" : "La stufa è accesa";
+              break;
+            case 1: title = "Modalità"; subt = modes[id(mode)]; break;
+            case 2:
+              title = "Timer";
+              if (id(timer_left) > 0) { char d[16]; dur(d, sizeof d, (id(timer_left) + 59) / 60); snprintf(sb, sizeof sb, "Si spegne tra %s", d); subt = sb; }
+              else subt = st == 0 ? "Accendi per un tempo" : "Spegni dopo un tempo";
+              break;
+            case 3:
+              title = "Programma";
+              if (id(sched_on)) { snprintf(sb, sizeof sb, "Ogni giorno %02d:%02d-%02d:%02d", id(on_min) / 60, id(on_min) % 60, id(off_min) / 60, id(off_min) % 60); subt = sb; }
+              else subt = "Spento";
+              break;
+            case 4: title = "WiFi"; subt = id(wifi_state) == 1 ? id(wifi_ssid).c_str() : "Non connesso"; break;
+            case 5: title = "Esci"; subt = "Torna alla temperatura"; break;
+          }
+          lv_label_set_text(id(mn_title), title);
+          static const char *icons[] = {"\U000F0425", "\U000F062E", "\U000F051B", "\U000F00F0", "\U000F05A9", "\U000F02DC"};
+          const char *icon = icons[id(card)];
+          if (id(card) == 0 && st == 3) icon = "\U000F0717";
+          if (id(card) == 4 && id(wifi_state) != 1) icon = "\U000F05AA";
+          lv_label_set_text(id(mn_icon), icon);
+          lv_obj_set_style_text_color(id(mn_icon), col(id(card) == 0 ? st_col : ${c_heat}), LV_PART_MAIN);
+          lv_label_set_text(id(mn_sub), subt);
+
+          // confirm
+          lv_obj_set_style_bg_color(id(cf_no), col(id(sel) == 0 ? ${c_heat} : ${c_tile}), LV_PART_MAIN);
+          lv_obj_set_style_bg_color(id(cf_yes), col(id(sel) == 1 ? ${c_heat} : ${c_tile}), LV_PART_MAIN);
+
+          // mode
+          static const char *mode_desc[] = {
+            "Scalda piano e consuma poco. Per mantenere il caldo.",
+            "Riscaldamento per tutti i giorni.",
+            "Piena potenza, per scaldare in fretta.",
+            "Solo aria, senza scaldare. Per rinfrescare.",
+            "Per l'alta quota, quando l'aria è rarefatta.",
+          };
+          lv_label_set_text(id(md_val), modes[id(pend)]);
+          lv_obj_set_style_text_color(id(md_val), col(mode_col[id(pend)]), LV_PART_MAIN);
+          lv_label_set_text(id(md_desc), mode_desc[id(pend)]);
+          lv_label_set_text(id(md_hint), id(pend) == id(mode) ? "Modalità attuale" : "Premi per confermare");
+
+          // timer
+          static const int timer_opts[] = {0, 30, 60, 90, 120, 180, 240, 360, 480};
+          lv_label_set_text(id(tm_title), (id(timer_pick) == 0 && id(timer_left) > 0) ? "Timer attivo" : st == 0 ? "Accendi per" : "Spegni tra");
+          if (id(timer_pick) == 0) snprintf(buf, sizeof buf, id(timer_left) > 0 ? "Annulla timer" : "Nessun timer");
+          else dur(buf, sizeof buf, timer_opts[id(timer_pick)]);
+          lv_label_set_text(id(tm_val), buf);
+
+          // daily program
+          static const char *pg_titles[] = {"Programma giornaliero", "Accende alle", "Spegne alle", ""};
+          lv_label_set_text(id(pg_title), pg_titles[id(sub)]);
+          if (id(sub) == 0) snprintf(buf, sizeof buf, "%s", id(sched_on) ? "Attivo" : "Spento");
+          else if (id(sub) == 3) snprintf(buf, sizeof buf, "Fatto");
+          else { int v = id(sub) == 1 ? id(on_min) : id(off_min); snprintf(buf, sizeof buf, "%02d:%02d", v / 60, v % 60); }
+          lv_label_set_text(id(pg_val), buf);
+          lv_obj_set_style_text_color(id(pg_val), col(id(editing) ? ${c_heat} : ${c_text}), LV_PART_MAIN);
+          show(id(pg_minus), id(editing));
+          show(id(pg_plus), id(editing));
+          static const char *pg_hints[] = {"Premi per attivare o spegnere", "Premi per cambiare", "Premi per cambiare", "Premi per uscire"};
+          lv_label_set_text(id(pg_hint), id(editing) ? "Ruota o tocca - e +. Premi = OK" : pg_hints[id(sub)]);
+
+          // fault (texts from the Air Top Evo user manual)
+          struct F { int code; const char *what; const char *fix; };
+          static const F faults[] = {
+            {-1, "Codice non letto", "Conta i lampeggi lunghi della spia o rivolgiti all'assistenza Webasto."},
+            {0, "Guasto centralina", "Rivolgersi all'assistenza Webasto."},
+            {1, "Non parte dopo 2 tentativi", "Spegni e riaccendi dopo almeno 2 s. Controlla gasolio, aria e scarico."},
+            {2, "La fiamma si spegne", "Spegni e riaccendi dopo almeno 2 s. Controlla aria e scarico."},
+            {3, "Tensione troppo bassa o alta", "Carica la batteria, poi spegni e riaccendi dopo almeno 2 s."},
+            {4, "Fiamma rilevata troppo presto", "Spegni e riaccendi. Se torna: assistenza Webasto."},
+            {6, "Sensore temperatura guasto", "Controlla fusibili e connettori. Poi assistenza Webasto."},
+            {7, "Pompa gasolio guasta", "Controlla fusibili e connettori. Poi assistenza Webasto."},
+            {8, "Ventilatore guasto o bloccato", "Controlla che niente blocchi il ventilatore. Poi assistenza Webasto."},
+            {9, "Candeletta guasta", "Controlla fusibili e connettori. Poi assistenza Webasto."},
+            {10, "Surriscaldamento", "Libera l'uscita dell'aria calda, lascia raffreddare, poi spegni e riaccendi."},
+            {11, "Sensore surriscaldamento guasto", "Controlla fusibili e connettori. Poi assistenza Webasto."},
+            {12, "Stufa bloccata", "Troppi guasti di fila. Reset: stufa accesa, togli il fusibile 20 A per 20 s."},
+            {14, "Sensore surriscaldamento montato male", "Rivolgersi all'assistenza Webasto."},
+            {15, "Regolatore temperatura interrotto", "Controlla il cablaggio del pannello."},
+          };
+          for (const auto &f : faults) if (f.code == id(fault)) {
+            if (f.code < 0) snprintf(buf, sizeof buf, "F??");
+            else snprintf(buf, sizeof buf, "F%02d", f.code);
+            lv_label_set_text(id(flt_code), buf);
+            lv_label_set_text(id(flt_what), f.what);
+            lv_label_set_text(id(flt_fix), f.fix);
+          }
+
+          // dimmed page
+          auto t = id(clk).now();
+          if (t.is_valid()) snprintf(buf, sizeof buf, "%02d:%02d", t.hour, t.minute);
+          else snprintf(buf, sizeof buf, "--:--");
+          lv_label_set_text(id(dim_clock), buf);
+          if (st == 0) snprintf(buf, sizeof buf, "Spenta");
+          else snprintf(buf, sizeof buf, "%d°  ·  %s", id(setpoint), st == 3 ? "Raffreddamento" : st == 4 ? "Guasto" : vent ? "Ventilazione" : "Riscalda");
+          lv_label_set_text(id(dim_info), buf);
+          lv_obj_set_style_text_color(id(dim_info), col(st_col), LV_PART_MAIN);
+          if (std::isnan(id(room_temp).state)) snprintf(buf, sizeof buf, "--° interni");
+          else snprintf(buf, sizeof buf, "%.1f° interni", id(room_temp).state);
+          lv_label_set_text(id(dim_temp), buf);
+
+          // WiFi page
+          {
+            const bool improv = id(improv_ms) != 0 && millis() - id(improv_ms) < 120000;
+            const bool qr = id(wifi_state) == 2;
+            show(id(wf_qr), qr);
+            show(id(wf_icon), !qr);
+            show(id(wf_title), !qr);
+            show(id(wf_sub), !qr);
+            lv_label_set_text(id(wf_icon), id(wifi_state) == 1 ? "\U000F05A9" : "\U000F05AA");
+            lv_obj_set_style_text_color(id(wf_icon), col(improv ? ${c_heat} : id(wifi_state) == 1 ? ${c_ok} : ${c_muted}), LV_PART_MAIN);
+            if (qr) {
+              lv_label_set_text(id(wf_hint), "Inquadra col telefono e scegli la rete");
+            } else if (improv) {
+              lv_label_set_text(id(wf_title), "Un attimo");
+              lv_label_set_text(id(wf_sub), "Accendo il WiFi Webasto-Setup");
+              lv_label_set_text(id(wf_hint), "");
+            } else if (id(wifi_state) == 1) {
+              lv_label_set_text(id(wf_title), "Connesso");
+              const int r = id(wifi_rssi);
+              snprintf(buf, sizeof buf, "%s\nSegnale %s", id(wifi_ssid).c_str(), r > -60 ? "ottimo" : r > -70 ? "buono" : "debole");
+              lv_label_set_text(id(wf_sub), buf);
+              lv_label_set_text(id(wf_hint), "Premi per cambiare rete");
+            } else {
+              lv_label_set_text(id(wf_title), "Non connesso");
+              lv_label_set_text(id(wf_sub), "Cerco la rete...");
+              lv_label_set_text(id(wf_hint), "Se non la trova, qui compare un QR per configurarla");
+            }
+          }
+
+          // top layer: back, position dots, standby cover
+          show(id(back_lbl), (page >= 1 && page <= 5) || page == 8);
+          int n = page == 1 ? 6 : page == 3 ? 5 : page == 5 ? 4 : 0;
+          int cur = page == 1 ? id(card) : page == 3 ? id(pend) : id(sub);
+          lv_obj_t *dots[] = {id(dot0), id(dot1), id(dot2), id(dot3), id(dot4), id(dot5)};
+          for (int i = 0; i < 6; i++) {
+            show(dots[i], i < n);
+            lv_obj_set_x(dots[i], (2 * i - (n - 1)) * 8);
+            lv_obj_set_style_bg_color(dots[i], col(i == cur ? ${c_text} : ${c_tile}), LV_PART_MAIN);
+          }
+          show(id(standby_cover), id(scr) == 2);
+
+          // backlight. Night follows the P4 panel: 40 % duty when in use (0.72 before gamma 2.8), standby stays at 20 % (~1 % duty).
+          static int last_bl = -1;
+          int bl = id(scr) == 0 ? (id(night_mode).state ? 72 : 100) : id(scr) == 1 ? 20 : 0;
+          if (bl != last_bl) {
+            last_bl = bl;
+            if (bl == 0) id(backlight).turn_off().perform();
+            else id(backlight).turn_on().set_brightness(bl / 100.0f).perform();
+          }
+
+          // Night look (HA switch.night_mode): a colour filter turns the whole screen into dark-red monochrome,
+          // like the P4 panel (white -> 0xB23A2E, greys scale down). Inherited by every widget of the page.
+          {
+            static lv_color_filter_dsc_t night_dsc;
+            static bool night_init = false;
+            static lv_obj_t *night_scr = nullptr;
+            static int night_on = -1;
+            if (!night_init) {
+              night_init = true;
+              lv_color_filter_dsc_init(&night_dsc, [](const lv_color_filter_dsc_t *, lv_color_t c, lv_opa_t) -> lv_color_t {
+                uint32_t l = lv_color_brightness(c);
+                return lv_color_make(l * 178 / 255, l * 58 / 255, l * 46 / 255);
+              });
+            }
+            lv_obj_t *scr = lv_scr_act();
+            int nt = id(night_mode).state ? 1 : 0;
+            if (scr != night_scr || nt != night_on) {
+              night_scr = scr; night_on = nt;
+              // LVGL does not inherit colour filters: set it on every widget and on every part that draws.
+              auto apply = [](lv_obj_t *o, void *dsc) -> lv_obj_tree_walk_res_t {
+                for (lv_part_t part : {LV_PART_MAIN, LV_PART_INDICATOR, LV_PART_KNOB, LV_PART_ITEMS}) {
+                  lv_obj_set_style_color_filter_dsc(o, static_cast<lv_color_filter_dsc_t *>(dsc), part);
+                  lv_obj_set_style_color_filter_opa(o, LV_OPA_COVER, part);
+                }
+                return LV_OBJ_TREE_WALK_NEXT;
+              };
+              for (lv_obj_t *root : {scr, lv_layer_top()}) {
+                lv_obj_tree_walk(root, apply, nt ? &night_dsc : nullptr);
+                lv_obj_invalidate(root);
+              }
+            }
+          }
+
+          // LED ring: orange heats, warm white ventilates, light blue cools down, red = fault.
+          // Starting, cooling down and faults blink.
+          const bool led_blink = st == 1 || st == 3 || st == 4;
+          float r = 1.0, g = 0.57, b = 0.1;                  // heat orange
+          // Pure white: at 20 % the gamma (2.8) rounds weaker channels down to 0, so any tint shows as orange.
+          if (vent) { r = 1.0; g = 1.0; b = 1.0; }
+          if (st == 3) { r = 0.55; g = 0.85; b = 1.0; }      // light blue
+          if (st == 4) { r = 1.0; g = 0.0; b = 0.0; }
+          // The diffuser ring swallows light: 2.5x. Blinking and steady states use the same brightness.
+          // The ring follows the screen: with the dimmed screensaver (20 %) it dims to half (20 % was invisible through the diffuser), never blinding at night.
+          // At night (HA switch.night_mode) everything is x0.3. Floor 30 % (9/255 after gamma 2.8): at 12 % the ring was invisible through the diffuser.
+          float lvl = std::min(1.0f, id(led_level) / 100.0f * 2.5f) * (id(scr) != 0 ? 0.5f : 1.0f) * (id(night_mode).state ? 0.3f : 1.0f);
+          if (lvl > 0 && lvl < 0.3f) lvl = 0.3f;
+          static int last_led = -1;
+          int sig = ((st * 1000 + id(mode) * 100 + id(led_level)) * 1000 + bl) * 2 + (id(night_mode).state ? 1 : 0) + (led_blink && !id(blink) ? 100000000 : 0);
+          if (sig != last_led) {
+            last_led = sig;
+            if (st == 0 || lvl <= 0 || (led_blink && !id(blink))) id(ring).turn_off().perform();
+            else id(ring).turn_on().set_rgb(r, g, b).set_brightness(lvl).perform();
+          }
+          // the same ring as a dot in the top-left corner (outside the round glass; for the simulator)
+          lv_obj_set_style_bg_color(id(ring_dot), lv_color_make(r * 255, g * 255, b * 255), LV_PART_MAIN);
+          lv_obj_set_style_bg_opa(id(ring_dot), st == 0 || (led_blink && id(blink)) ? LV_OPA_20 : LV_OPA_COVER, LV_PART_MAIN);
+
+lvgl:
+  id: lv
+  displays: [lcd]
+  buffer_size: 100%
+  theme:
+    label:
+      text_color: ${c_text}
+    obj:
+      bg_color: ${c_tile}
+      radius: 20
+      border_width: 0
+      pad_all: 0
+  top_layer:
+    widgets:
+      - label: {id: back_lbl, align: BOTTOM_MID, y: -16, text_font: f_small, text_color: "${c_muted}", text: "‹ Indietro", hidden: true}
+      - obj: {id: dot0, align: CENTER, y: 66, width: 8, height: 8, radius: 4, hidden: true}
+      - obj: {id: dot1, align: CENTER, y: 66, width: 8, height: 8, radius: 4, hidden: true}
+      - obj: {id: dot2, align: CENTER, y: 66, width: 8, height: 8, radius: 4, hidden: true}
+      - obj: {id: dot3, align: CENTER, y: 66, width: 8, height: 8, radius: 4, hidden: true}
+      - obj: {id: dot4, align: CENTER, y: 66, width: 8, height: 8, radius: 4, hidden: true}
+      - obj: {id: dot5, align: CENTER, y: 66, width: 8, height: 8, radius: 4, hidden: true}
+      - obj: {id: standby_cover, align: CENTER, width: 240, height: 240, radius: 0, bg_color: 0x000000, hidden: true}
+      - obj: {id: ring_dot, align: TOP_LEFT, x: 6, y: 6, width: 16, height: 16, radius: 8}
+  pages:
+    # 0 home
+    - id: page_home
+      bg_color: ${c_page}
+      widgets:
+        - arc:
+            id: arc_sp
+            align: CENTER
+            width: 226
+            height: 226
+            rotation: 135
+            start_angle: 0
+            end_angle: 270
+            min_value: 5
+            max_value: 35
+            value: 21
+            adjustable: false
+            clickable: false
+            arc_color: ${c_tile}
+            arc_width: 14
+            arc_rounded: true
+            indicator:
+              arc_color: ${c_heat}
+              arc_width: 14
+              arc_rounded: true
+            knob:
+              bg_opa: TRANSP
+              pad_all: 0
+        - label: {id: lbl_state, align: CENTER, y: -58, text_font: f_small, text: "Spenta"}
+        - label: {id: lbl_temp, align: CENTER, y: -4, text_font: f_big, text: "21°"}
+        - label: {align: CENTER, y: 40, text_font: f_small, text_color: "${c_muted}", text: "Impostato"}
+        - label: {id: lbl_info, align: CENTER, y: 62, text_font: f_small, text_color: "${c_muted}", text: ""}
+        - label: {id: lbl_mode, align: CENTER, y: 94, text_font: f_mid, text: ""}
+
+    # 1 menu: one card at a time
+    - id: page_menu
+      bg_color: ${c_page}
+      widgets:
+        - label: {id: mn_icon, align: CENTER, y: -46, text_font: f_icon, text: ""}
+        - label: {id: mn_title, align: CENTER, y: 4, text_font: f_title, text: ""}
+        - label: {id: mn_sub, align: CENTER, y: 36, width: 180, long_mode: WRAP, text_align: CENTER, text_font: f_small, text_color: "${c_muted}", text: ""}
+
+    # 2 confirm switch-off
+    - id: page_confirm
+      bg_color: ${c_page}
+      widgets:
+        - label: {align: CENTER, y: -30, text_font: f_mid, text: "Spegnere la stufa?"}
+        - obj: {id: cf_no, align: CENTER, x: -48, y: 20, width: 88, height: 56, clickable: false, widgets: [label: {align: CENTER, text_font: f_mid, text: "No"}]}
+        - obj: {id: cf_yes, align: CENTER, x: 48, y: 20, width: 88, height: 56, clickable: false, widgets: [label: {align: CENTER, text_font: f_mid, text: "Sì"}]}
+
+    # 3 mode
+    - id: page_mode
+      bg_color: ${c_page}
+      widgets:
+        - label: {align: CENTER, y: -62, text_font: f_small, text_color: "${c_muted}", text: "Modalità"}
+        - label: {id: md_val, align: CENTER, y: -32, text_font: f_title, text: ""}
+        - label: {id: md_desc, align: CENTER, y: 8, width: 176, long_mode: WRAP, text_align: CENTER, text_font: f_small, text: ""}
+        - label: {id: md_hint, align: CENTER, y: 46, text_font: f_small, text_color: "${c_muted}", text: ""}
+
+    # 4 timer
+    - id: page_timer
+      bg_color: ${c_page}
+      widgets:
+        - label: {id: tm_title, align: CENTER, y: -44, text_font: f_small, text_color: "${c_muted}", text: ""}
+        - label: {id: tm_val, align: CENTER, y: -6, text_font: f_title, text: ""}
+        - label: {align: CENTER, y: 40, text_font: f_small, text_color: "${c_muted}", text: "Premi per confermare"}
+
+    # 5 daily program: one card at a time
+    - id: page_program
+      bg_color: ${c_page}
+      widgets:
+        - label: {id: pg_title, align: CENTER, y: -44, text_font: f_small, text_color: "${c_muted}", text: ""}
+        - label: {id: pg_val, align: CENTER, y: -6, text_font: f_title, text: ""}
+        - label: {id: pg_minus, align: LEFT_MID, x: 22, y: -6, text_font: f_title, text_color: "${c_muted}", text: "-", hidden: true}
+        - label: {id: pg_plus, align: RIGHT_MID, x: -22, y: -6, text_font: f_title, text_color: "${c_muted}", text: "+", hidden: true}
+        - label: {id: pg_hint, align: CENTER, y: 44, width: 170, long_mode: WRAP, text_align: CENTER, text_font: f_small, text_color: "${c_muted}", text: ""}
+
+    # 6 fault
+    - id: page_fault
+      bg_color: ${c_page}
+      widgets:
+        - arc:
+            align: CENTER
+            width: 226
+            height: 226
+            start_angle: 0
+            end_angle: 360
+            value: 0
+            adjustable: false
+            clickable: false
+            arc_color: ${c_err}
+            arc_width: 6
+            indicator: {arc_opa: TRANSP}
+            knob: {bg_opa: TRANSP}
+        - label: {id: flt_code, align: CENTER, y: -52, text_font: f_big, text_color: "${c_err}", text: "F00"}
+        - label: {id: flt_what, align: CENTER, y: 6, width: 180, long_mode: WRAP, text_align: CENTER, text_font: f_mid, text: ""}
+        - label: {id: flt_fix, align: CENTER, y: 58, width: 170, long_mode: WRAP, text_align: CENTER, text_font: f_small, text_color: "${c_muted}", text: ""}
+
+    # 7 dimmed
+    - id: page_dim
+      bg_color: 0x000000
+      widgets:
+        - label: {id: dim_clock, align: CENTER, y: -8, text_font: f_big, text_color: "${c_text}", text: "--:--"}
+        - label: {id: dim_info, align: CENTER, y: 48, text_font: f_small, text: ""}
+        - label: {id: dim_temp, align: CENTER, y: 74, text_font: f_small, text_color: "${c_muted}", text: ""}
+
+    # 8 WiFi: status, Bluetooth setup, or the QR of the setup hotspot
+    - id: page_wifi
+      bg_color: ${c_page}
+      widgets:
+        - label: {id: wf_icon, align: CENTER, y: -58, text_font: f_icon, text: ""}
+        - label: {id: wf_title, align: CENTER, y: -16, text_font: f_mid, text: ""}
+        - label: {id: wf_sub, align: CENTER, y: 18, width: 180, long_mode: WRAP, text_align: CENTER, text_font: f_small, text: ""}
+        - label: {id: wf_hint, align: CENTER, y: 60, width: 170, long_mode: WRAP, text_align: CENTER, text_font: f_small, text_color: "${c_muted}", text: ""}
+        - qrcode:
+            id: wf_qr
+            align: CENTER
+            y: -14
+            size: 104
+            light_color: 0xFFFFFF
+            dark_color: 0x000000
+            text: "WIFI:T:WPA;S:Webasto-Setup;P:${ap_pw};;"
+            hidden: true

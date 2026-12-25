@@ -1,0 +1,93 @@
+# Temporary sniffer: an ESP32 listening (in parallel, high impedance) to the six
+# MC04/05 <-> heater lines while the MC04 still drives the heater.
+# Each line goes through a 220k/47k divider to an ADC1 pin; values reach HA only
+# when they change, so the HA history is a log of every transition.
+# See docs/reverse-engineering.md.
+
+substitutions:
+  name: webasto-sniffer
+  divider: "5.68"   # (220k + 47k) / 47k; calibrate against a multimeter
+
+esphome:
+  name: ${name}
+  friendly_name: Webasto sniffer
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+logger:
+
+api:
+  encryption:
+    key: !secret api_key
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+wifi:
+  networks:   # home for bench tests, camper for the real capture
+    - ssid: !secret wifi_ssid
+      password: !secret wifi_password
+    - ssid: !secret wifi2_ssid
+      password: !secret wifi2_password
+  ap:
+    password: !secret ap_password
+
+captive_portal:
+
+sensor:
+  - platform: adc
+    pin: GPIO36
+    name: "X7.2 rosso"
+    <<: &line
+      attenuation: 12db
+      samples: 8          # averages 8 readings (replaces the old 10 nF caps)
+      update_interval: 100ms
+      unit_of_measurement: V
+      accuracy_decimals: 2
+      filters:
+        - multiply: ${divider}
+        - delta: 0.3        # publish only real changes
+  - platform: adc
+    pin: GPIO39
+    name: "X7.6 nero ON"
+    <<: *line
+  - platform: adc
+    pin: GPIO34
+    name: "X7.11 blu setpoint+"
+    <<: *line
+  - platform: adc
+    pin: GPIO35
+    name: "X7.8 bianco setpoint-"
+    <<: *line
+  - platform: adc
+    pin: GPIO32
+    name: "X7.7 bianco-rosso multifunzione"
+    <<: *line
+  - platform: adc
+    pin: GPIO33
+    name: "X7.1 giallo-rosso spia"
+    <<: *line
+
+select:
+  # Set from the phone right before each action: it marks the HA history.
+  - platform: template
+    name: "Azione in corso"
+    optimistic: true
+    options:
+      - "-"
+      - "Stufa spenta"
+      - "Accensione"
+      - "In funzione"
+      - "Manopola minimo"
+      - "Manopola metà"
+      - "Manopola massimo"
+      - "Modalità Eco"
+      - "Modalità Normal"
+      - "Modalità Plus"
+      - "Modalità Ventilazione"
+      - "Spegnimento"
+      - "MC04 scollegato"
